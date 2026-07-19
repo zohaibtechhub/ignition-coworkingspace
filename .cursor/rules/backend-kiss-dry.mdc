@@ -1,0 +1,38 @@
+---
+description: Keep backend code simple, DRY, and reusable
+alwaysApply: true
+---
+
+# Backend KISS + DRY
+
+Write backend code that is simple, readable, and reusable.
+
+## Rules
+
+- Keep controllers/routes small and focused.
+- Move repeated logic to shared helpers, middleware, or service functions.
+- Reuse one response format for success and errors.
+- Avoid copy-pasting validation, query logic, and try/catch blocks.
+- Prefer clear names and short functions over clever patterns.
+
+## Express examples
+
+```js
+// ❌ Duplicate response shape in many handlers
+res.status(200).json({ success: true, data, timestamp: new Date().toISOString() });
+
+// ✅ Shared helper
+sendSuccess(res, data);
+```
+
+```js
+// ❌ Repeated async try/catch in every route
+router.get("/items", async (req, res, next) => {
+  try { /* ... */ } catch (error) { next(error); }
+});
+
+// ✅ Shared async wrapper
+router.get("/items", asyncHandler(async (req, res) => {
+  /* ... */
+}));
+```

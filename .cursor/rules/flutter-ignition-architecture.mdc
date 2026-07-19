@@ -1,0 +1,105 @@
+---
+description: Flutter — GetX controllers, views/widgets, TextWidget, AppSize, AppColors, services
+globs: ignition_coworkingspace/**/*.dart
+alwaysApply: false
+---
+
+# Ignition Coworking — Flutter architecture
+
+**Priority: DRY first.** If the same pattern appears twice, extract it before adding a third copy. Keep the existing folder layout; do not invent parallel structures.
+
+## Project layout (keep as-is)
+
+- **Screens**: `lib/views/<feature>/<feature>_view.dart` — suffix `View`, one primary screen per file when practical.
+- **State & feature logic (GetX)**: `lib/controllers/<feature>/<feature>_controller.dart` — **folder-per-feature**, mirroring `views/` (e.g. `views/login/login_view.dart` ↔ `controllers/login/login_controller.dart`). Suffix `Controller`, class extends **`GetxController`** (or `GetxController` mixins as needed). **All reactive state and UI-driving logic** for that screen live here (`.obs` / `Rx`, `update()`, async flows, validation, calling services).
+- **Reusable UI**: `lib/widgets/<group>/<name>_widget.dart` — suffix `Widget` for shared building blocks (buttons, text styles, cards).
+- **Design tokens & theme**: `lib/core/constant/app_color.dart` (`AppColors`, `AppRadius`, `AppShadows`, `AppTheme`).
+- **Responsive sizing**: `lib/core/constant/app_size.dart` (`AppSize` — percentage of screen via `getHeight` / `getWidth`, plus helpers like `h4`, `w10`).
+- **Routes**: `lib/core/constant/app_routes.dart` — use **GetX** navigation (`GetPage`, `GetMaterialApp`) and **Bindings** / `Get.lazyPut` / `Get.put` so each screen’s controller is provided next to its route, not inside the view file.
+- **HTTP / shared non-UI logic**: `lib/core/services/` (e.g. API client, endpoint constants, request helpers).
+
+## Views vs widgets
+
+- **View** = full screen / route body: compose widgets and **read/bind** to a **GetX controller** (`GetView<SomeController>`, `Obx`, `GetBuilder`, etc.). **No business logic** in the view file: no API calls, no parsing, no validation rules, no non-trivial `async` work—delegate to the controller.
+- **Widget** = reusable piece used by one or more views. Prefer small, parameterized widgets over duplicating the same `Column`/`Row`/styling blocks.
+
+## Logic placement (GetX + services)
+
+- **Controller** (`lib/controllers/<feature>/`): owns **state** and **feature logic** for that screen—form fields as reactive vars, loading/error flags, `submit()`, navigation after success, orchestration. Use **GetX** patterns consistently (e.g. `.obs` + `Obx`, or `update()` with `GetBuilder`).
+- **Services** (`lib/core/services/`): **shared** HTTP client usage, endpoint helpers, JSON decoding, token storage hooks—**no screen-specific UI state**. Controllers call services; **views do not call services directly**.
+- Keep **DRY**: repeated logic across features → move into a service or `lib/core/` helper; repeated **UI state shape** still stays in the relevant controller unless it truly belongs in a shared base/mixin (use sparingly, KISS).
+
+## Colors and styling
+
+- Use **`AppColors`** (and related classes in `app_color.dart`) for colors, radii, shadows, and theme. **Do not** scatter raw `Color(0xFF...)` or `Colors.*` for app branding in views/widgets unless it is truly generic (e.g. transparent).
+- If a new color is needed for the product palette, **add it once** in `app_color.dart` and reference it everywhere else.
+
+## Typography
+
+- Prefer **`TextWidget`** (`lib/widgets/text/text_widget.dart`) for app copy instead of raw **`Text(...)`** with inline `TextStyle` / `Theme.of(context).textTheme...`, unless Flutter APIs force a plain `Text` (e.g. some `Text.rich` cases). Pass `title`, `fontSize`, `fontWeight`, `textColor` (defaults already use `AppColors`).
+
+## Layout and responsiveness
+
+- Use **`AppSize`** for dimensions that should track screen size: `AppSize.getWidth(percent)`, `AppSize.getHeight(percent)`, or existing getters (`h3`, `w8`, etc.). Avoid magic pixel widths/heights for full-width cards, hero sections, or repeated gutters when a percentage is clearer.
+- **Reusable containers**: If the same `Container` / `DecoratedBox` pattern appears more than once (width factor, padding, radius, color), extract a **`...Widget`** under `lib/widgets/` with parameters (`widthPercent`, `padding`, `child`) instead of copy-pasting. Keep sizing **dynamic** via `AppSize` + tokens (`AppRadius`, `AppColors`), not fixed literals scattered across views.
+
+## KISS
+
+- Prefer the smallest change that removes duplication: one shared widget or one service method instead of a new layer or pattern.
+- Avoid copy-pasting the same `TextStyle`, padding, or button styling; align with `AppTheme`, **`TextWidget`**, **`AppSize`**, and shared widgets.
+
+## Examples
+
+```dart
+// ❌ Logic + API inside a view
+class LoginView extends StatelessWidget {
+  Future<void> _submit() async {
+    final res = await http.post(Uri.parse('...'), body: jsonEncode({...}));
+    // ...
+  }
+}
+
+// ✅ controllers/login/login_controller.dart — state + logic
+class LoginController extends GetxController {
+  final email = ''.obs;
+  Future<void> submit() async {
+    // calls LoginApiService / ApiClient; update loading, errors, Get.offNamed(...)
+  }
+}
+
+// ✅ views/login/login_view.dart — compose + bind only
+class LoginView extends GetView<LoginController> {
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        TextWidget(
+          title: 'Welcome',
+          textAlign: TextAlign.start,
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          textColor: AppColors.textPrimary,
+        ),
+        SizedBox(height: AppSize.h2),
+        FilledButton(onPressed: controller.submit, child: const TextWidget(title: 'Continue')),
+      ],
+    );
+  }
+}
+```
+
+```dart
+// ❌ Inline brand color / fixed width repeated everywhere
+Container(width: 300, color: Color(0xFF4A90E2))
+
+// ✅ Tokens + AppSize; extract a CardShellWidget if this repeats
+Container(
+  width: AppSize.getWidth(92),
+  padding: EdgeInsets.all(AppSize.w4),
+  decoration: BoxDecoration(
+    color: AppColors.primaryBlue,
+    borderRadius: BorderRadius.circular(AppRadius.md),
+  ),
+  child: child,
+)
+```

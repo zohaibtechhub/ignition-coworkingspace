@@ -1,0 +1,47 @@
+---
+description: Backend DB workflow, migrations, and pagination defaults
+alwaysApply: true
+---
+
+# Backend DB + API Rule
+
+Follow these backend standards for every schema and API change.
+
+## Database table workflow
+
+- Every new table must have its own SQL file in a table/schema folder (for example `database/tables/<table-name>.sql`).
+- If the table needs initial data, create a matching seed file (for example `database/seeds/<table-name>.seed.sql`).
+- Keep table SQL and seed SQL separate; do not mix both in one file.
+
+## Migrations
+
+- Any schema change (new table, column change, constraints, indexes, rename, drop) must include a migration file.
+- Put migration files inside a dedicated `migrations/` folder.
+- Use timestamped migration naming (for example `20260508_add_staff_accounts.sql`).
+
+## Password seed policy
+
+- For seeded password values, use this fixed bcrypt hash:
+- `$2a$12$s3sh0wtrK5bM3cgFE6h/MeWQAIqUNx08Zh7GGVrDIuBFg7YUGeo0u`
+- Never store plain text passwords in SQL seed files.
+
+## API fetch policy
+
+- Every list/read-many API must be pagination-based by default.
+- Supported query params should include at least: `page`, `limit`.
+- API responses should include pagination metadata (`page`, `limit`, `total`, `totalPages`).
+
+## Example
+
+```sql
+-- ✅ table file
+-- database/tables/staff_accounts.sql
+CREATE TABLE staff_accounts (...);
+```
+
+```sql
+-- ✅ seed file
+-- database/seeds/staff_accounts.seed.sql
+INSERT INTO staff_accounts (full_name, email, password_hash, role)
+VALUES ('Admin', 'admin@example.com', '$2a$12$s3sh0wtrK5bM3cgFE6h/MeWQAIqUNx08Zh7GGVrDIuBFg7YUGeo0u', 'super_admin');
+```

@@ -1,0 +1,41 @@
+---
+description: Keep UI code simple and DRY
+alwaysApply: true
+---
+
+# KISS + DRY Rule
+
+Keep implementation simple and avoid repetition.
+
+## Core expectations
+
+- Prefer the smallest readable solution that solves the task.
+- Do not duplicate the same logic, styles, or constants in multiple places.
+- If colors, button styles, spacing, or form patterns repeat, extract shared tokens/components.
+- Reuse existing utilities/components before creating new ones.
+- Refactor repeated code when you see 2+ similar copies.
+
+## UI guidance
+
+```jsx
+// ❌ Repeated inline colors and button styles in multiple files
+<button style={{ background: '#FCD535', color: '#0B0E11', padding: '10px 16px' }}>
+  Save
+</button>
+
+// ✅ Shared button or shared class/token
+<PrimaryButton>Save</PrimaryButton>
+```
+
+```css
+/* ❌ Same color values copied across components */
+.card { background: #181A20; color: #EAECEF; }
+.panel { background: #181A20; color: #EAECEF; }
+
+/* ✅ Use shared design tokens */
+:root {
+  --surface: #181A20;
+  --foreground: #EAECEF;
+}
+.card, .panel { background: var(--surface); color: var(--foreground); }
+```
