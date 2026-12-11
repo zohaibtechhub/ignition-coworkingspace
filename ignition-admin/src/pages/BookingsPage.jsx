@@ -1,19 +1,33 @@
 import { useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
+import { useAuth } from '../context/AuthContext.jsx'
 import { useData } from '../context/DataContext.jsx'
 import AddBookingModal from '../components/modals/AddBookingModal.jsx'
 import BookingDetailModal from '../components/modals/BookingDetailModal.jsx'
 import ConfirmDialog from '../components/modals/ConfirmDialog.jsx'
-import { MobileField } from '../components/MobileField.jsx'
+import PageHeader from '../components/PageHeader.jsx'
+import RowMenu from '../components/RowMenu.jsx'
 
 function statusBadgeClass(status) {
   if (status === 'approved') return 'badge badge-success'
+  if (status === 'requested_more') return 'badge badge-info'
   if (status === 'rejected' || status === 'cancelled') return 'badge badge-error'
   return 'badge badge-warning'
 }
 
+function formatStatusLabel(status) {
+  if (status === 'requested_more') return 'Requested More'
+  return status ? status.charAt(0).toUpperCase() + status.slice(1) : ''
+}
+
 export default function BookingsPage() {
+  const { user } = useAuth()
   const { bookings, branches, users, setBookingStatus, addBooking } = useData()
+  const branchScoped = user?.role === 'manager' || user?.role === 'office_boy'
+  const ownBranches = useMemo(() => {
+    if (!branchScoped) return branches
+    return branches.filter((b) => String(b.id) === String(user?.branchId ?? ''))
+  }, [branchScoped, branches, user?.branchId])
   const [branchFilter, setBranchFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [detail, setDetail] = useState(null)
@@ -22,9 +36,9 @@ export default function BookingsPage() {
 
   const branchNames = useMemo(() => {
     const fromBookings = [...new Set(bookings.map((b) => b.branchName).filter(Boolean))]
-    const fromBranches = branches.map((b) => b.name)
+    const fromBranches = (branchScoped ? ownBranches : branches).map((b) => b.name)
     return [...new Set([...fromBookings, ...fromBranches])]
-  }, [bookings, branches])
+  }, [bookings, branches, branchScoped, ownBranches])
 
   const filtered = useMemo(() => {
     return bookings.filter((b) => {
@@ -35,8 +49,8 @@ export default function BookingsPage() {
   }, [bookings, branchFilter, statusFilter])
 
   const openAddBooking = () => {
-    if (branches.length === 0) {
-      toast.error('Add a branch before creating bookings.')
+    if ((branchScoped ? ownBranches : branches).length === 0) {
+      toast.error(branchScoped ? 'Your account has no branch assigned.' : 'Add a branch before creating bookings.')
       return
     }
     setAddOpen(true)
@@ -46,51 +60,43 @@ export default function BookingsPage() {
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl">Bookings</h1>
-        </div>
+      <PageHeader title="Bookings" description="Requests from members, including extra bookings.">
         <button type="button" className="btn btn-primary shrink-0" onClick={openAddBooking}>
           Add booking
         </button>
-      </div>
+      </PageHeader>
 
-      <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
-        <div className="min-w-0 flex-1 sm:min-w-[12rem] sm:flex-initial">
-          <label className="mb-2 block text-sm font-medium text-(--text-primary)" htmlFor="filter-branch">
-            Branch
-          </label>
-          <select
-            id="filter-branch"
-            className="form-control w-full sm:!w-auto sm:min-w-[10rem]"
-            value={branchFilter}
-            onChange={(e) => setBranchFilter(e.target.value)}
-          >
-            <option value="all">All branches</option>
-            {branchNames.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="min-w-0 flex-1 sm:min-w-[12rem] sm:flex-initial">
-          <label className="mb-2 block text-sm font-medium text-(--text-primary)" htmlFor="filter-status">
-            Status
-          </label>
-          <select
-            id="filter-status"
-            className="form-control w-full sm:!w-auto sm:min-w-[10rem]"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="all">All statuses</option>
-            <option value="pending">Pending</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        </div>
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+        {branchScoped ? null : (
+        <select
+          id="filter-branch"
+          aria-label="Branch"
+          className="form-control w-full sm:!w-auto sm:min-w-[12rem]"
+          value={branchFilter}
+          onChange={(e) => setBranchFilter(e.target.value)}
+        >
+          <option value="all">All branches</option>
+          {branchNames.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        )}
+        <select
+          id="filter-status"
+          aria-label="Status"
+          className="form-control w-full sm:!w-auto sm:min-w-[12rem]"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+        >
+          <option value="all">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="requested_more">Requested more</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
       </div>
 
       <div className="mt-6 md:hidden">
@@ -100,26 +106,25 @@ export default function BookingsPage() {
           <ul className="flex flex-col gap-3">
             {filtered.map((b) => (
               <li key={b.id}>
-                <article className="card rounded-2xl p-4 shadow-sm">
-                  <div className="flex flex-col gap-3">
-                    <MobileField label="User">{b.userName}</MobileField>
-                    <MobileField label="Email">{b.userEmail ?? '—'}</MobileField>
-                    <MobileField label="Room">{b.room}</MobileField>
-                    <MobileField label="Time">{b.timeRange}</MobileField>
-                    <MobileField label="Branch">{b.branchName}</MobileField>
-                    <MobileField label="Status">
-                      <span className={statusBadgeClass(b.status)}>{b.status}</span>
-                    </MobileField>
+                <article className="card p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-(--ink)">{b.userName}</p>
+                      <p className="truncate text-sm text-(--text-secondary)">{b.timeRange}</p>
+                    </div>
+                    <RowMenu
+                      items={[
+                        { label: 'Open', onClick: () => setDetail(b) },
+                        ...(b.status !== 'cancelled'
+                          ? [{ label: 'Cancel', danger: true, onClick: () => setCancelId(b.id) }]
+                          : []),
+                      ]}
+                    />
                   </div>
-                  <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-                    <button type="button" className="btn btn-secondary px-3 py-2 text-xs" onClick={() => setDetail(b)}>
-                      Open
-                    </button>
-                    {b.status !== 'cancelled' ? (
-                      <button type="button" className="btn btn-secondary px-3 py-2 text-xs" onClick={() => setCancelId(b.id)}>
-                        Cancel
-                      </button>
-                    ) : null}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span className="text-sm text-(--text-secondary)">{b.branchName}</span>
+                    <span className={statusBadgeClass(b.status)}>{formatStatusLabel(b.status)}</span>
+                    {b.isExtraBooking ? <span className="badge badge-info">Extra · PKR {b.price}</span> : null}
                   </div>
                 </article>
               </li>
@@ -129,45 +134,46 @@ export default function BookingsPage() {
       </div>
 
       <div className="card mt-6 hidden overflow-hidden p-0 md:block md:overflow-x-auto">
-        <table className="w-full min-w-[44rem] border-collapse text-left text-sm">
+        <table className="data-table min-w-[48rem]">
           <thead>
-            <tr className="border-b border-[#E5E7EB] bg-(--bg-muted)">
-              <th className="px-4 py-3 font-medium">User</th>
-              <th className="px-4 py-3 font-medium">Email</th>
-              <th className="px-4 py-3 font-medium">Room</th>
-              <th className="px-4 py-3 font-medium">Time</th>
-              <th className="px-4 py-3 font-medium">Branch</th>
-              <th className="px-4 py-3 font-medium">Status</th>
-              <th className="px-4 py-3 font-medium text-right">Actions</th>
+            <tr>
+              <th>User</th>
+              <th>Time</th>
+              <th>Branch</th>
+              <th>Type</th>
+              <th>Status</th>
+              <th className="text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-(--text-muted)">
+                <td colSpan={6} className="px-4 py-8 text-center text-(--text-muted)">
                   No bookings match filters.
                 </td>
               </tr>
             ) : (
               filtered.map((b) => (
-                <tr key={b.id} className="border-b border-[#E5E7EB] last:border-0">
-                  <td className="px-4 py-3 font-medium text-(--text-primary)">{b.userName}</td>
-                  <td className="px-4 py-3 text-(--text-secondary)">{b.userEmail ?? '—'}</td>
-                  <td className="px-4 py-3 text-(--text-secondary)">{b.room}</td>
-                  <td className="px-4 py-3 text-(--text-secondary)">{b.timeRange}</td>
-                  <td className="px-4 py-3 text-(--text-secondary)">{b.branchName}</td>
-                  <td className="px-4 py-3">
-                    <span className={statusBadgeClass(b.status)}>{b.status}</span>
+                <tr key={b.id}>
+                  <td className="cell-strong">
+                    <div>{b.userName}</div>
+                    <div className="text-xs font-normal text-(--text-muted)">{b.userEmail ?? '—'}</div>
                   </td>
-                  <td className="px-4 py-3 text-right">
-                    <button type="button" className="btn btn-secondary px-3 py-1.5 text-xs" onClick={() => setDetail(b)}>
-                      Open
-                    </button>
-                    {b.status !== 'cancelled' ? (
-                      <button type="button" className="btn btn-secondary ml-2 px-3 py-1.5 text-xs" onClick={() => setCancelId(b.id)}>
-                        Cancel
-                      </button>
-                    ) : null}
+                  <td>{b.timeRange}</td>
+                  <td>{b.branchName}</td>
+                  <td>{b.isExtraBooking ? <span className="badge badge-info">Extra · PKR {b.price}</span> : 'Standard'}</td>
+                  <td>
+                    <span className={statusBadgeClass(b.status)}>{formatStatusLabel(b.status)}</span>
+                  </td>
+                  <td className="text-right">
+                    <RowMenu
+                      items={[
+                        { label: 'Open', onClick: () => setDetail(b) },
+                        ...(b.status !== 'cancelled'
+                          ? [{ label: 'Cancel', danger: true, onClick: () => setCancelId(b.id) }]
+                          : []),
+                      ]}
+                    />
                   </td>
                 </tr>
               ))
@@ -183,7 +189,7 @@ export default function BookingsPage() {
             await addBooking(data)
             toast.success('Booking added')
           }}
-          branches={branches}
+          branches={branchScoped ? ownBranches : branches}
           users={users}
         />
       ) : null}
@@ -210,6 +216,7 @@ export default function BookingsPage() {
         title="Cancel booking?"
         message="This will free the slot for other members."
         confirmLabel="Cancel booking"
+        danger
         onCancel={() => setCancelId(null)}
         onConfirm={async () => {
           if (cancelId) {

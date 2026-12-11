@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-
 import 'package:ignition_coworkingspace/controllers/auth/auth_controller.dart';
-import 'package:ignition_coworkingspace/core/constant/app_color.dart';
 import 'package:ignition_coworkingspace/core/services/booking_service.dart';
 import 'package:ignition_coworkingspace/core/utils/app_snackbar.dart';
-import 'package:ignition_coworkingspace/widgets/text/text_widget.dart';
+import 'package:ignition_coworkingspace/core/utils/time_format_utils.dart';
+import 'package:ignition_coworkingspace/widgets/dialog/confirm_dialog_widget.dart';
 
 class HomeController extends GetxController {
   final BookingService _bookingService = Get.find<BookingService>();
@@ -27,11 +26,13 @@ class HomeController extends GetxController {
   final quotaMax = 0.obs;
   final quotaUsed = 0.obs;
   final quotaRemaining = 0.obs;
+  final quotaExtraPrice = 0.0.obs; // Extra booking price in PKR
   final quotaMonthLabel = ''.obs;
   final quotaLoading = false.obs;
 
   String? get userBranchId => _auth.user.value?['branchId']?.toString().trim();
-  String? get userBranchName => _auth.user.value?['branchName']?.toString().trim();
+  String? get userBranchName =>
+      _auth.user.value?['branchName']?.toString().trim();
 
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
@@ -42,7 +43,7 @@ class HomeController extends GetxController {
     return '$y-$m-$day';
   }
 
-  static DateTime? slotStartAt(String ymd, String hmRaw) {
+  static DateTime? slotDateTimeAt(String ymd, String hmRaw) {
     final hm = _hm(hmRaw);
     final dp = ymd.split('-');
     final tp = hm.split(':');
@@ -66,16 +67,17 @@ class HomeController extends GetxController {
     return s.length >= 5 ? s.substring(0, 5) : s;
   }
 
-  static bool isSlotStartPast(String ymd, String startTime) {
-    final at = slotStartAt(ymd, startTime);
-    if (at == null) return false;
-    return at.isBefore(DateTime.now());
+  /// Hide a slot once its end hour is reached (e.g. 6:00–7:00 stays until 7:00).
+  static bool isSlotEnded(String ymd, String endTime) {
+    final endsAt = slotDateTimeAt(ymd, endTime);
+    if (endsAt == null) return false;
+    return !DateTime.now().isBefore(endsAt);
   }
 
   List<Map<String, dynamic>> get visibleSlots {
     final ymd = formatYmd(selectedDate.value);
     return slots
-        .where((s) => !isSlotStartPast(ymd, '${s['startTime'] ?? ''}'))
+        .where((s) => !isSlotEnded(ymd, '${s['endTime'] ?? ''}'))
         .toList();
   }
 
@@ -94,11 +96,11 @@ class HomeController extends GetxController {
       );
       return;
     }
-    await Future.wait([loadQuota(), loadSlots(), loadHistory(reset: true)]);
+    await Future.wait([loadQuota(), loadSlots()]);
   }
 
   Future<void> refreshAll() async {
-    await Future.wait([loadQuota(), loadSlots(), loadHistory(reset: true)]);
+    await Future.wait([loadQuota(), loadSlots()]);
   }
 
   Future<void> loadQuota() async {
@@ -110,6 +112,9 @@ class HomeController extends GetxController {
       quotaMax.value = _intFrom(data['maxPerMonth']);
       quotaUsed.value = _intFrom(data['usedThisMonth']);
       quotaRemaining.value = _intFrom(data['remainingThisMonth']);
+      quotaExtraPrice.value = _numFrom(
+        data['extraBookingPrice'] ?? data['extra_booking_price'],
+      );
       quotaMonthLabel.value = '${data['monthLabel'] ?? month}';
     } catch (e) {
       AppSnackbar.errorFrom(e, title: 'Booking limit');
@@ -122,6 +127,12 @@ class HomeController extends GetxController {
     if (v is int) return v;
     if (v is num) return v.toInt();
     return int.tryParse('$v') ?? 0;
+  }
+
+  static double _numFrom(dynamic v) {
+    if (v is double) return v;
+    if (v is num) return v.toDouble();
+    return double.tryParse('$v') ?? 0.0;
   }
 
   static bool _isSlotConflictError(Object e) {
@@ -183,8 +194,9 @@ class HomeController extends GetxController {
         historyItems.addAll(result.items);
       }
       final tp = result.pagination['totalPages'];
-      historyTotalPages.value =
-          tp is num ? tp.toInt() : int.tryParse('$tp') ?? 1;
+      historyTotalPages.value = tp is num
+          ? tp.toInt()
+          : int.tryParse('$tp') ?? 1;
     } catch (e) {
       AppSnackbar.errorFrom(e, title: 'History');
     } finally {
@@ -203,7 +215,9 @@ class HomeController extends GetxController {
     final ctx = Get.context;
     if (ctx == null) return;
     final first = _dateOnly(DateTime.now());
-    final initial = selectedDate.value.isBefore(first) ? first : selectedDate.value;
+    final initial = selectedDate.value.isBefore(first)
+        ? first
+        : selectedDate.value;
     final picked = await showDatePicker(
       context: ctx,
       initialDate: _dateOnly(initial),
@@ -227,75 +241,38 @@ class HomeController extends GetxController {
       return;
     }
 
-    if (quotaRemaining.value <= 0) {
-      AppSnackbar.warning(
-        'Monthly limit',
-        'You have no bookings left for this month.',
-      );
-      return;
-    }
-
     final name = _auth.user.value?['name']?.toString().trim() ?? '';
     final email = _auth.user.value?['email']?.toString().trim() ?? '';
     if (name.isEmpty || email.isEmpty) {
-      AppSnackbar.warning(
-        'Profile',
-        'Missing name or email in your account.',
-      );
+      AppSnackbar.warning('Profile', 'Missing name or email in your account.');
       return;
     }
 
     final ymd = formatYmd(selectedDate.value);
+    final prettyDay = TimeFormatUtils.prettyDate(ymd);
     final start = _hm('${slot['startTime'] ?? ''}');
     final end = _hm('${slot['endTime'] ?? ''}');
-    final label = '${slot['label'] ?? '$start–$end'}';
+    final label = TimeFormatUtils.fromSlot(slot);
+    final isExtraRequest = quotaRemaining.value <= 0;
 
-    final ctx = Get.context;
-    if (ctx == null) return;
-    final ok = await showDialog<bool>(
-      context: ctx,
-      builder: (c) => AlertDialog(
-        title: const TextWidget(
-          title: 'Request booking',
-          textAlign: TextAlign.start,
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-          textColor: AppColors.textPrimary,
-        ),
-        content: TextWidget(
-          title: 'Book $label on $ymd?',
-          textAlign: TextAlign.start,
-          fontSize: 14,
-          fontWeight: FontWeight.w400,
-          textColor: AppColors.textSecondary,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const TextWidget(
-              title: 'Cancel',
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              textColor: AppColors.textSecondary,
-            ),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const TextWidget(
-              title: 'Request',
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              textColor: Colors.white,
-            ),
-          ),
-        ],
-      ),
+    final details = <String>[prettyDay, label];
+    if (isExtraRequest && quotaExtraPrice.value > 0) {
+      details.add('PKR ${quotaExtraPrice.value}');
+    }
+
+    final ok = await AppConfirmDialog.show(
+      title: isExtraRequest ? 'Extra booking' : 'Request this time',
+      message: isExtraRequest
+          ? 'Your included bookings are used up. This request needs approval.'
+          : 'Send this request for approval?',
+      confirmLabel: 'Request',
+      details: details,
     );
     if (ok != true) return;
 
     bookingSubmitting.value = true;
     try {
-      await _bookingService.createBooking(
+      final res = await _bookingService.createBooking(
         branchId: branchId,
         bookingDate: ymd,
         startTime: start,
@@ -303,11 +280,19 @@ class HomeController extends GetxController {
         visitorName: name,
         visitorEmail: email,
       );
+
+      final msg =
+          res['message']?.toString() ??
+          (isExtraRequest
+              ? 'Extra booking request submitted for approval.'
+              : 'Your booking request is pending approval.');
+
       AppSnackbar.success(
-        'Booking requested',
-        'Your request is pending approval.',
+        isExtraRequest ? 'Extra Request Submitted' : 'Booking requested',
+        msg,
       );
-      await Future.wait([loadQuota(), loadSlots(), loadHistory(reset: true)]);
+
+      await Future.wait([loadQuota(), loadSlots()]);
     } catch (e) {
       if (_isSlotConflictError(e)) {
         AppSnackbar.warning(

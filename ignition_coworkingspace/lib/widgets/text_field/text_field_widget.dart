@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'package:ignition_coworkingspace/core/constant/app_color.dart';
-import 'package:ignition_coworkingspace/core/constant/app_size.dart';
 
 /// Shared text field aligned with [AppTheme] input decoration.
 /// Put any label above this widget in the parent (e.g. [TextWidget]) — not inside the field.
@@ -61,17 +60,20 @@ class TextFieldWidget extends StatelessWidget {
       textCapitalization: textCapitalization,
       style: const TextStyle(
         color: AppColors.textPrimary,
-        fontSize: 16,
+        fontSize: 15,
         fontWeight: FontWeight.w500,
+        height: 1.2,
       ),
       cursorColor: AppColors.primaryBlue,
       decoration: InputDecoration(
         hintText: hint,
+        hintStyle: AppTheme.hintStyle.copyWith(fontSize: 15),
+        isDense: true,
         prefixIcon: prefixIcon,
         suffixIcon: suffixIcon,
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: AppSize.w3,
-          vertical: AppSize.h2 + 2,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
         ),
       ),
     );

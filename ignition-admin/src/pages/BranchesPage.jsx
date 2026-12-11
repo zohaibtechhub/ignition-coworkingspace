@@ -3,7 +3,8 @@ import toast from 'react-hot-toast'
 import { useData } from '../context/DataContext.jsx'
 import BranchModal from '../components/modals/BranchModal.jsx'
 import ConfirmDialog from '../components/modals/ConfirmDialog.jsx'
-import { MobileField } from '../components/MobileField.jsx'
+import PageHeader from '../components/PageHeader.jsx'
+import RowMenu from '../components/RowMenu.jsx'
 
 export default function BranchesPage() {
   const { branches, addBranch, updateBranch, removeBranch } = useData()
@@ -40,14 +41,11 @@ export default function BranchesPage() {
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl">Branches</h1>
-        </div>
+      <PageHeader title="Branches" description="Each member books at one of these locations.">
         <button type="button" className="btn btn-primary" onClick={openAdd}>
           Add branch
         </button>
-      </div>
+      </PageHeader>
 
       <div className="mt-6 md:hidden">
         {branches.length === 0 ? (
@@ -56,16 +54,14 @@ export default function BranchesPage() {
           <ul className="flex flex-col gap-3">
             {branches.map((b) => (
               <li key={b.id}>
-                <article className="card rounded-2xl p-4 shadow-sm">
-                  <MobileField label="Name">{b.name}</MobileField>
-                  <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-                    <button type="button" className="btn btn-secondary px-3 py-2 text-xs" onClick={() => openEdit(b)}>
-                      Edit
-                    </button>
-                    <button type="button" className="btn btn-secondary px-3 py-2 text-xs text-(--error)" onClick={() => setConfirmId(b.id)}>
-                      Delete
-                    </button>
-                  </div>
+                <article className="card flex items-center justify-between gap-3 p-4">
+                  <p className="min-w-0 truncate font-semibold text-(--ink)">{b.name}</p>
+                  <RowMenu
+                    items={[
+                      { label: 'Edit', onClick: () => openEdit(b) },
+                      { label: 'Delete', danger: true, onClick: () => setConfirmId(b.id) },
+                    ]}
+                  />
                 </article>
               </li>
             ))}
@@ -74,11 +70,11 @@ export default function BranchesPage() {
       </div>
 
       <div className="card mt-6 hidden overflow-hidden p-0 md:block">
-        <table className="w-full border-collapse text-left text-sm">
+        <table className="data-table">
           <thead>
-            <tr className="border-b border-[#E5E7EB] bg-(--bg-muted)">
-              <th className="px-4 py-3 font-medium">Name</th>
-              <th className="px-4 py-3 font-medium text-right">Actions</th>
+            <tr>
+              <th>Name</th>
+              <th className="text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -90,15 +86,15 @@ export default function BranchesPage() {
               </tr>
             ) : (
               branches.map((b) => (
-                <tr key={b.id} className="border-b border-[#E5E7EB] last:border-0">
-                  <td className="px-4 py-3 font-medium text-(--text-primary)">{b.name}</td>
-                  <td className="px-4 py-3 text-right">
-                    <button type="button" className="btn btn-secondary mr-2 px-3 py-1.5 text-xs" onClick={() => openEdit(b)}>
-                      Edit
-                    </button>
-                    <button type="button" className="btn btn-secondary px-3 py-1.5 text-xs text-(--error)" onClick={() => setConfirmId(b.id)}>
-                      Delete
-                    </button>
+                <tr key={b.id}>
+                  <td className="cell-strong">{b.name}</td>
+                  <td className="text-right">
+                    <RowMenu
+                      items={[
+                        { label: 'Edit', onClick: () => openEdit(b) },
+                        { label: 'Delete', danger: true, onClick: () => setConfirmId(b.id) },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))
@@ -124,6 +120,7 @@ export default function BranchesPage() {
         title="Delete branch?"
         message="This cannot be undone."
         confirmLabel="Delete"
+        danger
         onCancel={() => setConfirmId(null)}
         onConfirm={async () => {
           if (!confirmId) return

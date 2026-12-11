@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { useAuth } from './AuthContext.jsx'
 
 function uid() {
   return crypto.randomUUID()
@@ -8,12 +9,15 @@ const DataContext = createContext(null)
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000'
 const STAFF_API_KEY = import.meta.env.VITE_STAFF_API_KEY || ''
 
-const withStaffHeaders = (headers = {}) => ({
+const withStaffHeaders = (headers = {}, staffId) => ({
   ...headers,
   ...(STAFF_API_KEY ? { 'x-staff-key': STAFF_API_KEY } : {}),
+  ...(staffId ? { 'x-staff-id': String(staffId) } : {}),
 })
 
 export function DataProvider({ children }) {
+  const { user } = useAuth()
+  const staffId = user?.id ?? null
   const [branches, setBranches] = useState([])
   const [users, setUsers] = useState([])
   const [managers, setManagers] = useState([])
@@ -129,6 +133,19 @@ export function DataProvider({ children }) {
     return updated
   }
 
+  const changeUserPassword = async (id, password) => {
+    const res = await fetch(`${API_BASE_URL}/api/users/${id}/password`, {
+      method: 'PATCH',
+      headers: withStaffHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ password }),
+    })
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({}))
+      throw new Error(payload?.error?.message || 'Failed to change user password')
+    }
+    return true
+  }
+
   const toggleUserBlock = async (id) => {
     const res = await fetch(`${API_BASE_URL}/api/users/${id}/toggle-block`, {
       method: 'PATCH',
@@ -178,11 +195,14 @@ export function DataProvider({ children }) {
       // Keep UI usable even if backend is not running.
       setManagers([])
     })
+    fetchSystemSettings().catch(() => {})
+  }, [])
+
+  useEffect(() => {
     fetchBookings().catch(() => {
       setBookings([])
     })
-    fetchSystemSettings().catch(() => {})
-  }, [])
+  }, [staffId])
 
   const addManager = async (data) => {
     const res = await fetch(`${API_BASE_URL}/api/staff`, {
@@ -217,6 +237,19 @@ export function DataProvider({ children }) {
     const updated = json.data
     setManagers((prev) => prev.map((m) => (m.id === id ? updated : m)))
     return updated
+  }
+
+  const changeManagerPassword = async (id, password) => {
+    const res = await fetch(`${API_BASE_URL}/api/staff/${id}/password`, {
+      method: 'PATCH',
+      headers: withStaffHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ password }),
+    })
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({}))
+      throw new Error(payload?.error?.message || 'Failed to change staff password')
+    }
+    return true
   }
 
   const toggleManager = async (id) => {
@@ -261,6 +294,7 @@ export function DataProvider({ children }) {
     const normalized = {
       maxBookingHours: Number(data.maxBookingHours ?? 4),
       maxBookingsPerUserMonth: Number(data.maxBookingsPerUserMonth ?? 3),
+      extraBookingPrice: Number(data.extraBookingPrice ?? data.extra_booking_price ?? 100),
       defaultOpensAt: String(data.defaultOpensAt ?? '09:00'),
       defaultClosesAt: String(data.defaultClosesAt ?? '18:00'),
       workingDays: {
@@ -293,6 +327,7 @@ export function DataProvider({ children }) {
     const normalized = {
       maxBookingHours: Number(data.maxBookingHours ?? 4),
       maxBookingsPerUserMonth: Number(data.maxBookingsPerUserMonth ?? 3),
+      extraBookingPrice: Number(data.extraBookingPrice ?? data.extra_booking_price ?? 100),
       defaultOpensAt: String(data.defaultOpensAt ?? '09:00'),
       defaultClosesAt: String(data.defaultClosesAt ?? '18:00'),
       workingDays: {
@@ -311,7 +346,7 @@ export function DataProvider({ children }) {
 
   const fetchBookings = async (page = 1, limit = 100) => {
     const res = await fetch(`${API_BASE_URL}/api/bookings?page=${page}&limit=${limit}`, {
-      headers: withStaffHeaders(),
+      headers: withStaffHeaders({}, staffId),
     })
     if (!res.ok) throw new Error('Failed to fetch bookings')
     const json = await res.json()
@@ -322,7 +357,7 @@ export function DataProvider({ children }) {
   const setBookingStatus = async (id, status) => {
     const res = await fetch(`${API_BASE_URL}/api/bookings/${id}/status`, {
       method: 'PATCH',
-      headers: withStaffHeaders({ 'Content-Type': 'application/json' }),
+      headers: withStaffHeaders({ 'Content-Type': 'application/json' }, staffId),
       body: JSON.stringify({ status }),
     })
     if (!res.ok) {
@@ -335,7 +370,7 @@ export function DataProvider({ children }) {
   const addBooking = async (data) => {
     const res = await fetch(`${API_BASE_URL}/api/bookings`, {
       method: 'POST',
-      headers: withStaffHeaders({ 'Content-Type': 'application/json' }),
+      headers: withStaffHeaders({ 'Content-Type': 'application/json' }, staffId),
       body: JSON.stringify(data),
     })
     if (!res.ok) {
@@ -360,11 +395,13 @@ export function DataProvider({ children }) {
       fetchBranches,
       addUser,
       updateUser,
+      changeUserPassword,
       toggleUserBlock,
       removeUser,
       fetchUsers,
       addManager,
       updateManager,
+      changeManagerPassword,
       toggleManager,
       removeManager,
       fetchManagers,

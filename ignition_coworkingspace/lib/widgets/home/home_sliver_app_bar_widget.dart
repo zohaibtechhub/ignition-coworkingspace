@@ -7,7 +7,11 @@ import 'package:ignition_coworkingspace/core/constant/app_size.dart';
 import 'package:ignition_coworkingspace/widgets/text/text_widget.dart';
 
 class HomeSliverAppBarWidget extends StatelessWidget {
-  const HomeSliverAppBarWidget({super.key});
+  final String title;
+  const HomeSliverAppBarWidget({
+    super.key,
+    this.title = "Ignition Coworking Space",
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -31,8 +35,8 @@ class HomeSliverAppBarWidget extends StatelessWidget {
       ],
       flexibleSpace: FlexibleSpaceBar(
         stretchModes: const [StretchMode.fadeTitle],
-        title: const TextWidget(
-          title: 'Ignition Coworking Space',
+        title: TextWidget(
+          title: title,
           textAlign: TextAlign.start,
           fontSize: 17,
           fontWeight: FontWeight.w700,

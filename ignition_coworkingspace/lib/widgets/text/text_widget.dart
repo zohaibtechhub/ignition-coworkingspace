@@ -17,6 +17,7 @@ class TextWidget extends StatelessWidget {
   final int? maxLines;
 
   final double? height;
+  final double? letterSpacing;
   final String? fontFamily;
 
   const TextWidget({
@@ -35,6 +36,7 @@ class TextWidget extends StatelessWidget {
     this.maxLines,
 
     this.height,
+    this.letterSpacing,
     this.fontFamily,
   });
 
@@ -54,6 +56,7 @@ class TextWidget extends StatelessWidget {
 
         fontFamily: fontFamily,
         height: height,
+        letterSpacing: letterSpacing,
 
         decoration: textDecoration,
         decorationColor: underLineColor,

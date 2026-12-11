@@ -13,7 +13,7 @@ export default function AdminLayout() {
       {mobileNavOpen ? (
         <button
           type="button"
-          className="fixed inset-0 z-40 cursor-default bg-slate-900/45 backdrop-blur-[2px] md:hidden"
+          className="fixed inset-0 z-40 cursor-default bg-(--ink)/40 md:hidden"
           aria-label="Close navigation menu"
           onClick={closeMobile}
         />
@@ -23,7 +23,7 @@ export default function AdminLayout() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onOpenNav={openMobile} />
-        <main className="flex-1 overflow-auto p-4 sm:p-6">
+        <main className="flex-1 overflow-auto px-4 py-5 sm:px-6 sm:py-6">
           <Outlet />
         </main>
       </div>

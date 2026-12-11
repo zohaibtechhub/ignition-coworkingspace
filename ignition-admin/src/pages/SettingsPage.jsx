@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
+import PageHeader from '../components/PageHeader.jsx'
 import { useData } from '../context/DataContext.jsx'
 
 const DAYS = [
@@ -26,17 +27,26 @@ export default function SettingsPage() {
   const { systemSettings, saveSystemSettings } = useData()
   const [maxHours, setMaxHours] = useState('4')
   const [maxBookingsPerMonth, setMaxBookingsPerMonth] = useState('3')
+  const [extraBookingPrice, setExtraBookingPrice] = useState('100')
   const [defaultOpen, setDefaultOpen] = useState('09:00')
   const [defaultClose, setDefaultClose] = useState('18:00')
   const [workingDays, setWorkingDays] = useState(() => ({ ...defaultWorkingDays }))
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    setMaxHours(String(systemSettings?.maxBookingHours ?? 4))
-    setMaxBookingsPerMonth(String(systemSettings?.maxBookingsPerUserMonth ?? 3))
-    setDefaultOpen(String(systemSettings?.defaultOpensAt ?? '09:00'))
-    setDefaultClose(String(systemSettings?.defaultClosesAt ?? '18:00'))
-    setWorkingDays({ ...defaultWorkingDays, ...(systemSettings?.workingDays ?? {}) })
+    if (!systemSettings) return;
+
+    setMaxHours(String(systemSettings.maxBookingHours ?? systemSettings.max_booking_hours ?? 4))
+    setMaxBookingsPerMonth(String(systemSettings.maxBookingsPerUserMonth ?? systemSettings.max_bookings_per_user_month ?? 3))
+    
+    // Explicitly check for both camelCase and snake_case properties and avoid nullish coalescing pitfalls
+    const priceVal = systemSettings.extraBookingPrice ?? systemSettings.extra_booking_price ?? 0;
+   console.log("Setting extraBookingPrice to:", priceVal);
+    setExtraBookingPrice(String(priceVal));
+
+    setDefaultOpen(String(systemSettings.defaultOpensAt ?? systemSettings.default_opens_at ?? '09:00'))
+    setDefaultClose(String(systemSettings.defaultClosesAt ?? systemSettings.default_closes_at ?? '18:00'))
+    setWorkingDays({ ...defaultWorkingDays, ...(systemSettings.workingDays ?? {}) })
   }, [systemSettings])
 
   const toggleDay = (key) => {
@@ -45,10 +55,10 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <h1 className="text-2xl">Settings</h1>
+      <PageHeader title="Settings" description="Limits and hours that apply to every branch." />
 
       <form
-        className="card mt-6 max-w-lg"
+        className="card mt-6 max-w-xl"
         onSubmit={async (e) => {
           e.preventDefault()
           setSaving(true)
@@ -56,6 +66,7 @@ export default function SettingsPage() {
             await saveSystemSettings({
               maxBookingHours: Number(maxHours),
               maxBookingsPerUserMonth: Number(maxBookingsPerMonth),
+              extraBookingPrice: Number(extraBookingPrice),
               defaultOpensAt: defaultOpen,
               defaultClosesAt: defaultClose,
               workingDays,
@@ -73,7 +84,15 @@ export default function SettingsPage() {
             <label className="mb-2 block text-sm font-medium text-(--text-primary)" htmlFor="max-hours">
               Max booking hours
             </label>
-            <input id="max-hours" className="form-control" type="number" min={1} max={24} value={maxHours} onChange={(e) => setMaxHours(e.target.value)} />
+            <input
+              id="max-hours"
+              className="form-control"
+              type="number"
+              min={1}
+              max={24}
+              value={maxHours}
+              onChange={(e) => setMaxHours(e.target.value)}
+            />
           </div>
 
           <div>
@@ -92,26 +111,41 @@ export default function SettingsPage() {
           </div>
 
           <div>
+            <label className="mb-2 block text-sm font-medium text-(--text-primary)" htmlFor="extra-price">
+              Price per extra booking (PKR)
+            </label>
+            <input
+              id="extra-price"
+              className="form-control"
+              type="number"
+              step="0.01"
+              min={0}
+              placeholder="0.00"
+              value={extraBookingPrice}
+              onChange={(e) => setExtraBookingPrice(e.target.value)}
+            />
+            <p className="mt-1 text-xs text-(--text-secondary)">
+              Applied automatically when a user exceeds their monthly booking limit.
+            </p>
+          </div>
+
+          <div>
             <p className="mb-3 text-sm font-medium text-(--text-primary)">Default working days</p>
-            <div className="flex flex-wrap gap-4">
+            <div className="flex flex-wrap gap-2">
               {DAYS.map(({ key, label }) => (
-                <label
+                <button
                   key={key}
+                  type="button"
+                  onClick={() => toggleDay(key)}
                   className={
-                    'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors hover:border-slate-300 ' +
+                    'rounded-full border px-3 py-1.5 text-sm font-semibold ' +
                     (workingDays[key]
-                      ? 'border-[var(--primary-blue)] bg-[color-mix(in_srgb,var(--primary-blue)_10%,transparent)] text-(--text-primary)'
-                      : 'border-slate-200/90 bg-(--bg-muted) text-(--text-primary)')
+                      ? 'border-(--ink) bg-(--ink) text-white'
+                      : 'border-(--line) bg-white text-(--text-secondary)')
                   }
                 >
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 rounded border-slate-300 accent-[var(--primary-blue)]"
-                    checked={workingDays[key]}
-                    onChange={() => toggleDay(key)}
-                  />
                   {label}
-                </label>
+                </button>
               ))}
             </div>
           </div>

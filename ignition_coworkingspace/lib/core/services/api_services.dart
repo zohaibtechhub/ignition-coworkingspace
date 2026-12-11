@@ -6,12 +6,43 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart';
 
 class ApiEndPoints {
+  // User Auth & Profile
   static const String userLogin = 'users/login';
+  static const String userProfile = 'users/me';
+  static const String forgotPassword = 'users/forgot-password';
+  static const String verifyPasswordPin = 'users/verify-pin';
+  static const String resetPassword = 'users/reset-password';
+
+  // Staff Auth & Profile
+  static const String staffLogin = 'staff/login';
+  static const String staffProfile = 'staff/me';
+
+  // FCM Token Management
+  static const String updateFcmToken = 'users/fcm-token';
+  static const String updateStaffFcmToken = 'staff/fcm-token';
+
+  // Booking & Slot Endpoints
+  static const String bookings = 'bookings';
+  static const String bookingSlots = 'bookings/slots';
+  static const String bookingQuota = 'me/booking-quota';
+
+  /// Staff status update helper: returns `bookings/{bookingId}/status`
+  static String updateBookingStatus(String bookingId) =>
+      'bookings/$bookingId/status';
+}
+
+/// Thrown after [ApiClient.onUnauthorized] so UI catch blocks can skip error toasts.
+class UnauthorizedException implements Exception {
+  @override
+  String toString() => 'Unauthorized';
 }
 
 class ApiClient {
   final String _baseUrl;
   final Map<String, String> _headers = {'Content-Type': 'application/json'};
+
+  /// Invoked when an authenticated request fails with an expired/invalid session.
+  static void Function()? onUnauthorized;
 
   ApiClient(this._baseUrl);
 
@@ -30,7 +61,26 @@ class ApiClient {
     return decoded['message']?.toString() ?? decoded['msg']?.toString();
   }
 
-  Future<dynamic> _processResponse(http.Response response) async {
+  bool _headerPresent(Map<String, String> headers, String name) {
+    final target = name.toLowerCase();
+    for (final entry in headers.entries) {
+      if (entry.key.toLowerCase() == target && entry.value.trim().isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Session requests send a user bearer and/or staff id.
+  bool _isAuthenticatedRequest(Map<String, String> headers) {
+    return _headerPresent(headers, 'authorization') ||
+        _headerPresent(headers, 'x-staff-id');
+  }
+
+  Future<dynamic> _processResponse(
+    http.Response response, {
+    Map<String, String> headers = const {},
+  }) async {
     log('API ${response.statusCode} ${response.body}');
     dynamic decoded;
     try {
@@ -44,13 +94,17 @@ class ApiClient {
     }
 
     final msg = _errorMessage(decoded) ?? 'Request failed';
+    if (response.statusCode == 401 && _isAuthenticatedRequest(headers)) {
+      onUnauthorized?.call();
+      throw UnauthorizedException();
+    }
     throw Exception(msg);
   }
 
   Future<dynamic> get(String endpoint, {Map<String, String>? headers}) async {
     final h = {..._headers, ...?headers};
     final response = await http.get(Uri.parse(_url(endpoint)), headers: h);
-    return _processResponse(response);
+    return _processResponse(response, headers: h);
   }
 
   Future<dynamic> post(
@@ -66,7 +120,7 @@ class ApiClient {
       headers: h,
       body: jsonEncode(data),
     );
-    return _processResponse(response);
+    return _processResponse(response, headers: h);
   }
 
   Future<dynamic> postFormData(
@@ -96,7 +150,10 @@ class ApiClient {
 
     var response = await request.send();
     final responseBody = await http.Response.fromStream(response);
-    return _processResponse(responseBody);
+    return _processResponse(
+      responseBody,
+      headers: Map<String, String>.from(request.headers),
+    );
   }
 
   Future<dynamic> put(
@@ -110,7 +167,21 @@ class ApiClient {
       headers: h,
       body: jsonEncode(data),
     );
-    return _processResponse(response);
+    return _processResponse(response, headers: h);
+  }
+
+  Future<dynamic> patch(
+    String endpoint,
+    Map<String, dynamic> data, {
+    Map<String, String>? headers,
+  }) async {
+    final h = {..._headers, ...?headers};
+    final response = await http.patch(
+      Uri.parse(_url(endpoint)),
+      headers: h,
+      body: jsonEncode(data),
+    );
+    return _processResponse(response, headers: h);
   }
 
   Future<dynamic> delete(
@@ -119,6 +190,6 @@ class ApiClient {
   }) async {
     final h = {..._headers, ...?headers};
     final response = await http.delete(Uri.parse(_url(endpoint)), headers: h);
-    return _processResponse(response);
+    return _processResponse(response, headers: h);
   }
 }

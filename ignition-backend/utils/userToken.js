@@ -5,19 +5,35 @@ export const getUserTokenSecret = () =>
   String(process.env.USER_TOKEN_SECRET ?? process.env.STAFF_API_KEY ?? "").trim();
 
 /**
+ * @param {number|string} id
+ * @param {"user"|"staff"} typ
+ * @returns {string}
+ */
+function signSessionToken(id, typ) {
+  const secret = getUserTokenSecret();
+  if (!secret) {
+    throw new Error("USER_TOKEN_SECRET or STAFF_API_KEY must be set for login tokens");
+  }
+  const payload = { sub: String(id), typ };
+  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", secret).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+/**
  * @param {number|string} userId
  * @returns {string}
  */
 export function signUserToken(userId) {
-  const secret = getUserTokenSecret();
-  if (!secret) {
-    throw new Error("USER_TOKEN_SECRET or STAFF_API_KEY must be set for user login");
-  }
-  const exp = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
-  const payload = { sub: String(userId), typ: "user", exp };
-  const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sig = crypto.createHmac("sha256", secret).update(body).digest("base64url");
-  return `${body}.${sig}`;
+  return signSessionToken(userId, "user");
+}
+
+/**
+ * @param {number|string} staffId
+ * @returns {string}
+ */
+export function signStaffToken(staffId) {
+  return signSessionToken(staffId, "staff");
 }
 
 /**
@@ -43,7 +59,6 @@ export function verifyUserBearer(req) {
   try {
     const payload = JSON.parse(Buffer.from(bodyB64, "base64url").toString("utf8"));
     if (payload.typ !== "user" || payload.sub == null) return null;
-    if (typeof payload.exp !== "number" || payload.exp < Math.floor(Date.now() / 1000)) return null;
     const userId = Number.parseInt(String(payload.sub), 10);
     if (Number.isNaN(userId)) return null;
     return { userId };

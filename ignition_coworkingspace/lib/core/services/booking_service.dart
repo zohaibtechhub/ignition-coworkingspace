@@ -1,24 +1,49 @@
 import 'package:get/get.dart';
-
 import 'package:ignition_coworkingspace/controllers/auth/auth_controller.dart';
+import 'package:ignition_coworkingspace/core/constant/master_data.dart';
 import 'package:ignition_coworkingspace/core/constant/staff_api_config.dart';
 import 'package:ignition_coworkingspace/core/services/api_services.dart';
 
 class BookingService {
   BookingService({ApiClient? client})
-      : _client = client ?? ApiClient(StaffApiConfig.baseUrl);
+    : _client = client ?? ApiClient(StaffApiConfig.baseUrl);
 
   final ApiClient _client;
 
-  String? get _bearerToken {
+  AuthController? get _auth {
     if (!Get.isRegistered<AuthController>()) return null;
-    final t = Get.find<AuthController>().user.value?['token']?.toString().trim();
+    return Get.find<AuthController>();
+  }
+
+  String? get _bearerToken {
+    final t = _auth?.user.value?['token']?.toString().trim();
     if (t == null || t.isEmpty) return null;
     return t;
   }
 
-  /// Member app: `Authorization: Bearer`. Staff tools: `x-staff-key`.
+  bool get _isStaffSession {
+    final role = _auth?.user.value?['role']?.toString().trim() ?? '';
+    if (role.isEmpty || role == MasterData.user) return false;
+    return role == MasterData.officeBoy ||
+        role == MasterData.manager ||
+        role == MasterData.superAdmin;
+  }
+
+  /// Member app: `Authorization: Bearer`. Staff tools: `x-staff-key` (+ id).
   Map<String, String> get _authHeaders {
+    if (_isStaffSession) {
+      final k = StaffApiConfig.apiKey.trim();
+      if (k.isEmpty) {
+        throw Exception('Staff API key is not configured.');
+      }
+      final headers = <String, String>{'x-staff-key': k};
+      final staffId = _auth?.user.value?['id']?.toString().trim();
+      if (staffId != null && staffId.isNotEmpty) {
+        headers['x-staff-id'] = staffId;
+      }
+      return headers;
+    }
+
     final token = _bearerToken;
     if (token != null) {
       return {'Authorization': 'Bearer $token'};
@@ -35,14 +60,17 @@ class BookingService {
   Map<String, dynamic> _requireDataMap(dynamic raw) {
     if (raw is! Map<String, dynamic>) throw Exception('Invalid response');
     if (raw['success'] != true || raw['data'] == null) {
-      throw Exception('Request failed');
+      throw Exception(raw['error']?.toString() ?? 'Request failed');
     }
     final d = raw['data'];
     if (d is! Map) throw Exception('Invalid payload');
     return Map<String, dynamic>.from(d);
   }
 
-  Future<List<Map<String, dynamic>>> fetchBranches({int page = 1, int limit = 50}) async {
+  Future<List<Map<String, dynamic>>> fetchBranches({
+    int page = 1,
+    int limit = 50,
+  }) async {
     final raw = await _client.get(
       'branches?page=$page&limit=$limit',
       headers: _authHeaders,
@@ -59,19 +87,18 @@ class BookingService {
         ? '?month=${Uri.encodeQueryComponent(month.substring(0, 7))}'
         : '';
     final raw = await _client.get(
-      'me/booking-quota$q',
+      '${ApiEndPoints.bookingQuota}$q',
       headers: _authHeaders,
     );
     return _requireDataMap(raw);
   }
 
-  Future<({List<Map<String, dynamic>> items, bool isWorkingDay, String message})>
-      fetchSlots({
-    required int branchId,
-    required String bookingDate,
-  }) async {
+  Future<
+    ({List<Map<String, dynamic>> items, bool isWorkingDay, String message})
+  >
+  fetchSlots({required int branchId, required String bookingDate}) async {
     final q =
-        'bookings/slots?branchId=$branchId&date=${Uri.encodeQueryComponent(bookingDate)}';
+        '${ApiEndPoints.bookingSlots}?branchId=$branchId&date=${Uri.encodeQueryComponent(bookingDate)}';
     final raw = await _client.get(q, headers: _authHeaders);
     final data = _requireDataMap(raw);
     final list = data['items'];
@@ -97,13 +124,13 @@ class BookingService {
       'startTime': _hhmm(startTime),
       'endTime': _hhmm(endTime),
     };
-    if (_bearerToken == null) {
+    if (_bearerToken == null || _isStaffSession) {
       body['visitorName'] = visitorName.trim();
       body['visitorEmail'] = visitorEmail.trim().toLowerCase();
     }
 
     final raw = await _client.post(
-      'bookings',
+      ApiEndPoints.bookings,
       body,
       headers: _authHeaders,
     );
@@ -111,20 +138,24 @@ class BookingService {
   }
 
   Future<({List<Map<String, dynamic>> items, Map<String, dynamic> pagination})>
-      fetchBookingsPage({
+  fetchBookingsPage({
     int page = 1,
     int limit = 20,
     String? visitorEmail,
+    String? branchId,
   }) async {
     final useEmailFilter =
-        _bearerToken == null &&
+        (_bearerToken == null || _isStaffSession) &&
         visitorEmail != null &&
         visitorEmail.trim().isNotEmpty;
     final emailQ = useEmailFilter
         ? '&visitorEmail=${Uri.encodeQueryComponent(visitorEmail.trim().toLowerCase())}'
         : '';
+    final branchQ = branchId != null && branchId.trim().isNotEmpty
+        ? '&branchId=${Uri.encodeQueryComponent(branchId.trim())}'
+        : '';
     final raw = await _client.get(
-      'bookings?page=$page&limit=$limit$emailQ',
+      '${ApiEndPoints.bookings}?page=$page&limit=$limit$emailQ$branchQ',
       headers: _authHeaders,
     );
     final data = _requireDataMap(raw);
@@ -137,6 +168,18 @@ class BookingService {
         ? Map<String, dynamic>.from(pag)
         : <String, dynamic>{};
     return (items: items, pagination: pagination);
+  }
+
+  /// Staff/Manager action to approve, reject, cancel, or modify a booking status
+  Future<Map<String, dynamic>> updateBookingStatus({
+    required String bookingId,
+    required String status,
+  }) async {
+    final endpoint = ApiEndPoints.updateBookingStatus(bookingId);
+    final raw = await _client.patch(endpoint, {
+      'status': status.trim(),
+    }, headers: _authHeaders);
+    return _requireDataMap(raw);
   }
 
   static String _hhmm(String t) {

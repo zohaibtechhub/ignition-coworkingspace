@@ -3,16 +3,30 @@ import pool from "../config/database.js";
 import { sendSuccess, sendError } from "../utils/response.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { requireStaffOrUser } from "../middleware/requireStaffOrUser.js";
+import { sendToDevice, sendToMultiple, to12Hour, formatSlotRange12h } from "../utils/notification.js";
 
 const router = Router();
-const BOOKED_STATUSES = new Set(["pending", "approved"]);
+const BOOKED_STATUSES = new Set(["pending", "approved", "requested_more"]);
 const defaultWorkingDays = { mon: true, tue: true, wed: true, thu: true, fri: true, sat: false, sun: false };
 const weekdayByJsDay = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+/** Business timezone offset (Pakistan default) — keep slots visible until their end hour. */
+const APP_TZ_OFFSET = String(process.env.APP_TZ_OFFSET ?? "+05:00").trim() || "+05:00";
 
 const toInt = (value, fallback) => {
   const parsed = Number.parseInt(String(value ?? ""), 10);
   return Number.isNaN(parsed) ? fallback : parsed;
 };
+
+const toAppDateTime = (bookingDate, time) => {
+  const date = String(bookingDate).slice(0, 10);
+  let t = String(time ?? "00:00:00").trim();
+  if (t.length === 5) t = `${t}:00`;
+  if (t.length > 8) t = t.slice(0, 8);
+  return new Date(`${date}T${t}${APP_TZ_OFFSET}`);
+};
+
+/** Slot stays bookable until its end time (e.g. 18:00–19:00 until 19:00). */
+const isSlotEnded = (bookingDate, endTime) => Date.now() >= toAppDateTime(bookingDate, endTime).getTime();
 
 const requireStaffKey = (req, res, next) => {
   const staffApiKey = String(process.env.STAFF_API_KEY ?? "").trim();
@@ -20,6 +34,31 @@ const requireStaffKey = (req, res, next) => {
   const providedKey = String(req.headers["x-staff-key"] ?? "").trim();
   if (!providedKey || providedKey !== staffApiKey) return sendError(res, "unauthorized staff access", 401);
   next();
+};
+
+const BRANCH_SCOPED_ROLES = new Set(["manager", "office_boy"]);
+
+/**
+ * Manager and office boy are limited to their assigned branch.
+ * Super admin, or a staff-key call with no staff id, is unscoped.
+ */
+const staffBranchScope = async (req) => {
+  const staffId = Number.parseInt(String(req.headers["x-staff-id"] ?? ""), 10);
+  if (Number.isNaN(staffId)) return { branchId: null };
+
+  const [rows] = await pool.execute(
+    "SELECT id, role, branch_id, is_disabled FROM staff_accounts WHERE id = ? LIMIT 1",
+    [staffId]
+  );
+  const staff = rows?.[0];
+  if (!staff || Number(staff.is_disabled) === 1) {
+    return { error: "staff account not found", status: 401 };
+  }
+  if (!BRANCH_SCOPED_ROLES.has(staff.role)) return { branchId: null };
+  if (staff.branch_id == null) {
+    return { error: "your account has no branch assigned", status: 403 };
+  }
+  return { branchId: Number(staff.branch_id) };
 };
 
 const toMinutes = (hhmm) => {
@@ -62,20 +101,23 @@ const getSlotsForDate = async (branchId, bookingDate) => {
   const [bookingRows] = await pool.execute(
     `SELECT id, start_time, status
      FROM bookings
-     WHERE branch_id = ? AND booking_date = ? AND status IN ('pending', 'approved')`,
+     WHERE branch_id = ? AND booking_date = ? AND status IN ('pending', 'approved', 'requested_more')`,
     [branchId, bookingDate]
   );
 
   const byStartTime = new Map(bookingRows.map((row) => [String(row.start_time).slice(0, 5), row]));
-  return slots.map((slot) => {
-    const row = byStartTime.get(slot.startTime);
-    if (!row) return slot;
-    return {
-      ...slot,
-      status: row.status === "pending" ? "pending" : "booked",
-      bookingId: String(row.id)
-    };
-  });
+  return slots
+    .map((slot) => {
+      const row = byStartTime.get(slot.startTime);
+      if (!row) return slot;
+      return {
+        ...slot,
+        status: row.status === "pending" ? "pending" : row.status === "requested_more" ? "requested_more" : "booked",
+        bookingId: String(row.id)
+      };
+    })
+    // Keep current hour until it ends: at 18:45 show 18:00–19:00; hide at 19:00.
+    .filter((slot) => !isSlotEnded(bookingDate, slot.endTime));
 };
 
 const getWorkingDaysMap = async () => {
@@ -107,6 +149,27 @@ const isWorkingDayOpen = async (bookingDate) => {
   return Boolean(workingDays[dayKey]);
 };
 
+// Helper: Notify super admins plus staff assigned to this branch.
+const notifyStaff = async (branchId, title, body, payloadData = {}) => {
+  try {
+    const [staffRows] = await pool.execute(
+      `SELECT fcm_token
+       FROM staff_accounts
+       WHERE is_disabled = 0
+         AND fcm_token IS NOT NULL
+         AND fcm_token <> ''
+         AND (role = 'super_admin' OR branch_id = ?)`,
+      [branchId]
+    );
+    const tokens = staffRows.map((s) => s.fcm_token);
+    if (tokens.length > 0) {
+      await sendToMultiple(tokens, title, body, payloadData);
+    }
+  } catch (err) {
+    console.error("Failed to notify staff:", err.message);
+  }
+};
+
 router.get(
   "/me/booking-quota",
   requireStaffOrUser,
@@ -130,16 +193,17 @@ router.get(
     }
 
     const [srows] = await pool.execute(
-      "SELECT max_bookings_per_user_month FROM system_settings ORDER BY id ASC LIMIT 1"
+      "SELECT max_bookings_per_user_month, extra_booking_price FROM system_settings ORDER BY id ASC LIMIT 1"
     );
     const maxPerMonth = Number(srows?.[0]?.max_bookings_per_user_month ?? 3);
+    const extraPrice = Number(srows?.[0]?.extra_booking_price ?? 0);
 
     const [crows] = await pool.execute(
       `SELECT COUNT(*) AS c FROM bookings
        WHERE user_id = ?
          AND YEAR(booking_date) = ?
          AND MONTH(booking_date) = ?
-         AND status IN ('pending', 'approved')`,
+         AND status IN ('pending', 'approved', 'requested_more')`,
       [userId, year, month]
     );
     const used = Number(crows?.[0]?.c ?? 0);
@@ -149,6 +213,7 @@ router.get(
       maxPerMonth,
       usedThisMonth: used,
       remainingThisMonth: remaining,
+      extraBookingPrice: extraPrice,
       monthLabel: `${year}-${String(month).padStart(2, "0")}`
     });
   })
@@ -172,6 +237,12 @@ router.get(
         return sendError(res, "your account has no branch assigned", 400);
       }
       if (branchId !== userBranchId) {
+        return sendError(res, "branch does not match your account", 403);
+      }
+    } else {
+      const scope = await staffBranchScope(req);
+      if (scope.error) return sendError(res, scope.error, scope.status);
+      if (scope.branchId != null && branchId !== scope.branchId) {
         return sendError(res, "branch does not match your account", 403);
       }
     }
@@ -204,14 +275,35 @@ router.get(
       whereSql = "WHERE b.user_id = ?";
       filterParams.push(req.authUser.userId);
     } else {
+      const scope = await staffBranchScope(req);
+      if (scope.error) return sendError(res, scope.error, scope.status);
+
+      const parts = [];
+      if (scope.branchId != null) {
+        parts.push("b.branch_id = ?");
+        filterParams.push(scope.branchId);
+      }
+
       const visitorEmailFilter = String(req.query.visitorEmail ?? "")
         .trim()
         .toLowerCase();
       if (visitorEmailFilter) {
-        whereSql =
-          "WHERE (LOWER(IFNULL(b.visitor_email, '')) = ? OR LOWER(IFNULL(u.email, '')) = ?)";
+        parts.push("(LOWER(IFNULL(b.visitor_email, '')) = ? OR LOWER(IFNULL(u.email, '')) = ?)");
         filterParams.push(visitorEmailFilter, visitorEmailFilter);
       }
+
+      const requestedBranch = Number.parseInt(String(req.query.branchId ?? ""), 10);
+      if (!Number.isNaN(requestedBranch)) {
+        if (scope.branchId != null && requestedBranch !== scope.branchId) {
+          return sendError(res, "branch does not match your account", 403);
+        }
+        if (scope.branchId == null) {
+          parts.push("b.branch_id = ?");
+          filterParams.push(requestedBranch);
+        }
+      }
+
+      if (parts.length > 0) whereSql = `WHERE ${parts.join(" AND ")}`;
     }
 
     const [countRows] = await pool.execute(
@@ -225,7 +317,7 @@ router.get(
     const totalPages = Math.max(1, Math.ceil(total / limit));
 
     const [rows] = await pool.execute(
-      `SELECT b.id, b.branch_id, b.booking_date, b.start_time, b.end_time, b.status, b.user_id, b.visitor_name, b.visitor_email,
+      `SELECT b.id, b.branch_id, b.booking_date, b.start_time, b.end_time, b.status, b.is_extra_booking, b.price, b.user_id, b.visitor_name, b.visitor_email,
               u.full_name AS user_name, u.email AS user_email, br.name AS branch_name, b.created_at
        FROM bookings b
        LEFT JOIN users u ON u.id = b.user_id
@@ -247,6 +339,8 @@ router.get(
       endTime: String(row.end_time).slice(0, 5),
       timeRange: `${String(row.booking_date).slice(0, 10)} · ${String(row.start_time).slice(0, 5)}-${String(row.end_time).slice(0, 5)}`,
       status: row.status,
+      isExtraBooking: Number(row.is_extra_booking) === 1,
+      price: Number(row.price),
       createdAt: row.created_at
     }));
 
@@ -266,9 +360,13 @@ router.post(
     let visitorName = String(req.body?.visitorName ?? "").trim();
     let visitorEmail = String(req.body?.visitorEmail ?? "").trim().toLowerCase();
 
+    let initialStatus = "pending";
+    let isExtraBooking = 0;
+    let bookingPrice = "0.00";
+
     if (req.authUser) {
       const [urows] = await pool.execute(
-        "SELECT is_blocked, branch_id FROM users WHERE id = ? LIMIT 1",
+        "SELECT is_blocked, branch_id, full_name FROM users WHERE id = ? LIMIT 1",
         [req.authUser.userId]
       );
       if (!urows?.[0] || Number(urows[0].is_blocked) === 1) {
@@ -286,35 +384,53 @@ router.post(
         return sendError(res, "branch does not match your account", 403);
       }
 
+      // 1. Fetch system settings for monthly limits and extra pricing
       const [srows] = await pool.execute(
-        "SELECT max_bookings_per_user_month FROM system_settings ORDER BY id ASC LIMIT 1"
+        "SELECT max_bookings_per_user_month, extra_booking_price FROM system_settings ORDER BY id ASC LIMIT 1"
       );
       const maxPerMonth = Number(srows?.[0]?.max_bookings_per_user_month ?? 3);
+      const extraPrice = Number(srows?.[0]?.extra_booking_price ?? 0);
+
       const y = Number.parseInt(bookingDate.slice(0, 4), 10);
       const mo = Number.parseInt(bookingDate.slice(5, 7), 10);
       if (Number.isNaN(y) || Number.isNaN(mo)) {
         return sendError(res, "invalid bookingDate", 400);
       }
+
       const [crows] = await pool.execute(
         `SELECT COUNT(*) AS c FROM bookings
          WHERE user_id = ?
            AND YEAR(booking_date) = ?
            AND MONTH(booking_date) = ?
-           AND status IN ('pending', 'approved')`,
+           AND status IN ('pending', 'approved', 'requested_more')`,
         [userId, y, mo]
       );
       const usedMonth = Number(crows?.[0]?.c ?? 0);
+
+      // 2. Automatically mark as requested_more if monthly limit reached
       if (usedMonth >= maxPerMonth) {
-        return sendError(res, "monthly booking limit reached for this month", 403);
+        initialStatus = "requested_more";
+        isExtraBooking = 1;
+        bookingPrice = String(extraPrice);
       }
     }
 
     if (Number.isNaN(branchId) || !bookingDate || !startTime || !endTime) {
       return sendError(res, "branchId, bookingDate, startTime and endTime are required", 400);
     }
+    if (!req.authUser) {
+      const scope = await staffBranchScope(req);
+      if (scope.error) return sendError(res, scope.error, scope.status);
+      if (scope.branchId != null && branchId !== scope.branchId) {
+        return sendError(res, "branch does not match your account", 403);
+      }
+    }
     const isOpenDay = await isWorkingDayOpen(bookingDate);
     if (isOpenDay == null) return sendError(res, "invalid bookingDate", 400);
     if (!isOpenDay) return sendError(res, "selected date is not a working day", 400);
+    if (isSlotEnded(bookingDate, endTime)) {
+      return sendError(res, "this time slot has already ended", 400);
+    }
     if (!userId && !visitorName) {
       return sendError(res, "userId or visitorName is required", 400);
     }
@@ -333,17 +449,17 @@ router.post(
       const existingId = Number(existing.id);
       await pool.execute(
         `UPDATE bookings
-         SET end_time = ?, status = 'pending', user_id = ?, visitor_name = ?, visitor_email = ?, updated_at = NOW()
+         SET end_time = ?, status = ?, is_extra_booking = ?, price = ?, user_id = ?, visitor_name = ?, visitor_email = ?, updated_at = NOW()
          WHERE id = ?`,
-        [`${endTime}:00`, userId, userId ? null : visitorName, visitorEmail || null, existingId]
+        [`${endTime}:00`, initialStatus, isExtraBooking, bookingPrice, userId, userId ? null : visitorName, visitorEmail || null, existingId]
       );
       bookingId = existingId;
     } else {
       try {
         const [result] = await pool.execute(
-          `INSERT INTO bookings (branch_id, booking_date, start_time, end_time, status, user_id, visitor_name, visitor_email)
-           VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`,
-          [branchId, bookingDate, `${startTime}:00`, `${endTime}:00`, userId, userId ? null : visitorName, visitorEmail || null]
+          `INSERT INTO bookings (branch_id, booking_date, start_time, end_time, status, is_extra_booking, price, user_id, visitor_name, visitor_email)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [branchId, bookingDate, `${startTime}:00`, `${endTime}:00`, initialStatus, isExtraBooking, bookingPrice, userId, userId ? null : visitorName, visitorEmail || null]
         );
         bookingId = result.insertId;
       } catch (error) {
@@ -355,7 +471,7 @@ router.post(
     }
 
     const [rows] = await pool.execute(
-      `SELECT b.id, b.branch_id, b.booking_date, b.start_time, b.end_time, b.status, b.user_id, b.visitor_name, b.visitor_email,
+      `SELECT b.id, b.branch_id, b.booking_date, b.start_time, b.end_time, b.status, b.is_extra_booking, b.price, b.user_id, b.visitor_name, b.visitor_email,
               u.full_name AS user_name, u.email AS user_email, br.name AS branch_name, b.created_at
        FROM bookings b
        LEFT JOIN users u ON u.id = b.user_id
@@ -364,6 +480,26 @@ router.post(
       [bookingId]
     );
     const row = rows[0];
+
+    // Push Notification Trigger: Notify Staff of new booking/extra request
+    const bookerName = row.user_name || row.visitor_name || "A user";
+    const start12 = to12Hour(startTime);
+    const slot12 = formatSlotRange12h(startTime, endTime);
+    if (initialStatus === "requested_more") {
+      notifyStaff(
+        row.branch_id,
+        "Extra Booking Request",
+        `${bookerName} requested an extra booking (PKR ${bookingPrice}) for ${bookingDate} at ${slot12}.`,
+        { bookingId: String(bookingId), type: "EXTRA_BOOKING_REQUEST" }
+      );
+    } else {
+      notifyStaff(
+        row.branch_id,
+        "New Booking Request",
+        `${bookerName} booked a slot for ${bookingDate} at ${start12}.`,
+        { bookingId: String(bookingId), type: "NEW_BOOKING" }
+      );
+    }
 
     sendSuccess(
       res,
@@ -378,6 +514,8 @@ router.post(
         endTime: String(row.end_time).slice(0, 5),
         timeRange: `${String(row.booking_date).slice(0, 10)} · ${String(row.start_time).slice(0, 5)}-${String(row.end_time).slice(0, 5)}`,
         status: row.status,
+        isExtraBooking: Number(row.is_extra_booking) === 1,
+        price: Number(row.price),
         createdAt: row.created_at
       },
       201
@@ -391,12 +529,40 @@ router.patch(
   asyncHandler(async (req, res) => {
     const bookingId = Number.parseInt(req.params.id, 10);
     const status = String(req.body?.status ?? "").trim();
-    const allowed = new Set(["pending", "approved", "rejected", "cancelled"]);
+    const allowed = new Set(["pending", "approved", "rejected", "cancelled", "requested_more"]);
     if (Number.isNaN(bookingId)) return sendError(res, "invalid booking id", 400);
     if (!allowed.has(status)) return sendError(res, "invalid status", 400);
 
-    const [result] = await pool.execute("UPDATE bookings SET status = ? WHERE id = ?", [status, bookingId]);
-    if (result.affectedRows === 0) return sendError(res, "booking not found", 404);
+    const [bookingRows] = await pool.execute(
+      `SELECT b.id, b.user_id, b.branch_id, b.booking_date, b.start_time, u.fcm_token 
+       FROM bookings b 
+       LEFT JOIN users u ON u.id = b.user_id 
+       WHERE b.id = ? LIMIT 1`,
+      [bookingId]
+    );
+
+    if (bookingRows.length === 0) return sendError(res, "booking not found", 404);
+    const booking = bookingRows[0];
+
+    const scope = await staffBranchScope(req);
+    if (scope.error) return sendError(res, scope.error, scope.status);
+    if (scope.branchId != null && Number(booking.branch_id) !== scope.branchId) {
+      return sendError(res, "branch does not match your account", 403);
+    }
+
+    await pool.execute("UPDATE bookings SET status = ? WHERE id = ?", [status, bookingId]);
+
+    // Push Notification Trigger: Notify User of booking status change
+    if (booking.fcm_token) {
+      const dateStr = String(booking.booking_date).slice(0, 10);
+      const timeStr = to12Hour(booking.start_time);
+      sendToDevice(
+        booking.fcm_token,
+        "Booking Status Updated",
+        `Your booking for ${dateStr} at ${timeStr} is now ${status.toUpperCase()}.`,
+        { bookingId: String(bookingId), status, type: "BOOKING_STATUS_CHANGE" }
+      );
+    }
 
     sendSuccess(res, { id: String(bookingId), status });
   })

@@ -28,7 +28,7 @@ const ensureDefaultSettingsRow = async () => {
   }
 
   const [result] = await pool.execute(
-    "INSERT INTO system_settings (max_booking_hours, max_bookings_per_user_month, default_opens_at, default_closes_at) VALUES (4, 3, '09:00:00', '18:00:00')"
+    "INSERT INTO system_settings (max_booking_hours, max_bookings_per_user_month, extra_booking_price, default_opens_at, default_closes_at) VALUES (4, 3, 0.00, '09:00:00', '18:00:00')"
   );
   const settingsId = result.insertId;
 
@@ -66,7 +66,7 @@ router.get(
   asyncHandler(async (_req, res) => {
     const settingsId = await ensureDefaultSettingsRow();
     const [rows] = await pool.execute(
-      "SELECT id, max_booking_hours, max_bookings_per_user_month, default_opens_at, default_closes_at, created_at, updated_at FROM system_settings WHERE id = ? LIMIT 1",
+      "SELECT id, max_booking_hours, max_bookings_per_user_month, extra_booking_price, default_opens_at, default_closes_at, created_at, updated_at FROM system_settings WHERE id = ? LIMIT 1",
       [settingsId]
     );
 
@@ -76,6 +76,7 @@ router.get(
       id: String(settings.id),
       maxBookingHours: Number(settings.max_booking_hours),
       maxBookingsPerUserMonth: Number(settings.max_bookings_per_user_month),
+      extraBookingPrice: Number(settings.extra_booking_price ?? 0),
       defaultOpensAt: String(settings.default_opens_at).slice(0, 5),
       defaultClosesAt: String(settings.default_closes_at).slice(0, 5),
       workingDays,
@@ -91,6 +92,7 @@ router.put(
   asyncHandler(async (req, res) => {
     const maxBookingHours = Number.parseInt(String(req.body?.maxBookingHours ?? ""), 10);
     const maxBookingsPerUserMonth = Number.parseInt(String(req.body?.maxBookingsPerUserMonth ?? ""), 10);
+    const extraBookingPrice = Number.parseFloat(String(req.body?.extraBookingPrice ?? 100));
     const defaultOpensAt = String(req.body?.defaultOpensAt ?? "").trim();
     const defaultClosesAt = String(req.body?.defaultClosesAt ?? "").trim();
     const incomingWorkingDays = req.body?.workingDays;
@@ -100,6 +102,9 @@ router.put(
     }
     if (!Number.isInteger(maxBookingsPerUserMonth) || maxBookingsPerUserMonth < 1 || maxBookingsPerUserMonth > 999) {
       return sendError(res, "maxBookingsPerUserMonth must be between 1 and 999", 400);
+    }
+    if (Number.isNaN(extraBookingPrice) || extraBookingPrice < 0) {
+      return sendError(res, "extraBookingPrice must be a valid non-negative number", 400);
     }
     if (!/^\d{2}:\d{2}$/.test(defaultOpensAt) || !/^\d{2}:\d{2}$/.test(defaultClosesAt)) {
       return sendError(res, "defaultOpensAt and defaultClosesAt must be HH:MM format", 400);
@@ -116,10 +121,11 @@ router.put(
     const settingsId = await ensureDefaultSettingsRow();
     await pool.execute(
       `UPDATE system_settings
-       SET max_booking_hours = ?, max_bookings_per_user_month = ?, default_opens_at = ?, default_closes_at = ?
+       SET max_booking_hours = ?, max_bookings_per_user_month = ?, extra_booking_price = ?, default_opens_at = ?, default_closes_at = ?
        WHERE id = ?`,
-      [maxBookingHours, maxBookingsPerUserMonth, `${defaultOpensAt}:00`, `${defaultClosesAt}:00`, settingsId]
+      [maxBookingHours, maxBookingsPerUserMonth, extraBookingPrice, `${defaultOpensAt}:00`, `${defaultClosesAt}:00`, settingsId]
     );
+
     await Promise.all(
       Object.entries(weekdayMap).map(([key, weekday]) =>
         pool.execute(
@@ -132,7 +138,7 @@ router.put(
     );
 
     const [rows] = await pool.execute(
-      "SELECT id, max_booking_hours, max_bookings_per_user_month, default_opens_at, default_closes_at, created_at, updated_at FROM system_settings WHERE id = ? LIMIT 1",
+      "SELECT id, max_booking_hours, max_bookings_per_user_month, extra_booking_price, default_opens_at, default_closes_at, created_at, updated_at FROM system_settings WHERE id = ? LIMIT 1",
       [settingsId]
     );
     const settings = rows[0];
@@ -142,6 +148,7 @@ router.put(
       id: String(settings.id),
       maxBookingHours: Number(settings.max_booking_hours),
       maxBookingsPerUserMonth: Number(settings.max_bookings_per_user_month),
+      extraBookingPrice: Number(settings.extra_booking_price ?? 0),
       defaultOpensAt: String(settings.default_opens_at).slice(0, 5),
       defaultClosesAt: String(settings.default_closes_at).slice(0, 5),
       workingDays: latestWorkingDays,

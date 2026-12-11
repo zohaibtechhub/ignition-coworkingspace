@@ -12,6 +12,7 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
   if (user) return <Navigate to="/dashboard" replace />
@@ -62,15 +63,15 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-(--bg-main) px-6 py-12">
+    <div className="flex min-h-dvh items-center justify-center bg-(--bg-main) px-6 py-12">
       <div className="w-full max-w-sm">
-        <div className="mb-10 flex justify-center">
-          <img src={logo} alt="Ignition" className="h-auto w-full max-w-[220px] object-contain" />
-        </div>
-        <form className="card flex flex-col gap-5 shadow-md" onSubmit={handleSubmit}>
+        <img src={logo} alt="Ignition" className="mx-auto mb-8 h-16 w-auto object-contain" />
+        <h1 className="text-center text-[2rem] leading-tight font-extrabold tracking-tight text-(--ink)">Welcome back</h1>
+        <p className="mt-2 mb-8 text-center text-sm text-(--text-secondary)">Sign in to manage branches, members, and bookings.</p>
+        <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
           <div>
-            <label className="mb-2 block text-sm font-medium text-(--text-primary)" htmlFor="login-email">
-              Email / Username
+            <label className="mb-1.5 block text-sm font-medium text-(--text-secondary)" htmlFor="login-email">
+              Email
             </label>
             <input
               id="login-email"
@@ -78,25 +79,34 @@ export default function LoginPage() {
               autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.com"
+              placeholder="you@email.com"
             />
           </div>
           <div>
-            <label className="mb-2 block text-sm font-medium text-(--text-primary)" htmlFor="login-password">
+            <label className="mb-1.5 block text-sm font-medium text-(--text-secondary)" htmlFor="login-password">
               Password
             </label>
-            <input
-              id="login-password"
-              className="form-control"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-            />
+            <div className="relative">
+              <input
+                id="login-password"
+                className="form-control pr-16"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Your password"
+              />
+              <button
+                type="button"
+                className="absolute top-1/2 right-3 -translate-y-1/2 text-xs font-semibold text-(--text-secondary)"
+                onClick={() => setShowPassword((value) => !value)}
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
           </div>
-          <button type="submit" className="btn btn-primary w-full" disabled={submitting}>
-            {submitting ? 'Logging in...' : 'Login'}
+          <button type="submit" className="btn btn-primary mt-2 h-12 w-full" disabled={submitting}>
+            {submitting ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
       </div>

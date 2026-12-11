@@ -11,7 +11,7 @@ class SplashView extends GetView<SplashController> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bgCard,
+      backgroundColor: AppColors.canvas,
       body: Center(
         child: AnimatedBuilder(
           animation: controller.animController,
@@ -26,7 +26,7 @@ class SplashView extends GetView<SplashController> {
             child: Image.asset(
               AppImages.logo,
               fit: BoxFit.contain,
-              width: AppSize.getWidth(72),
+              width: AppSize.getWidth(70),
             ),
           ),
         ),

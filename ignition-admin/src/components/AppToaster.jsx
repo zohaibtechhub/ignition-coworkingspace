@@ -11,7 +11,7 @@ export default function AppToaster() {
         style: {
           background: 'var(--bg-card)',
           color: 'var(--text-primary)',
-          border: '1px solid #E5E7EB',
+          border: '1px solid var(--line)',
           borderRadius: 'var(--radius-md)',
           boxShadow: 'var(--shadow-md)',
           padding: '12px 16px',

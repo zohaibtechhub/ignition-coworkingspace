@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import 'package:ignition_coworkingspace/core/constant/app_color.dart';
 import 'package:ignition_coworkingspace/core/constant/app_size.dart';
+import 'package:ignition_coworkingspace/core/services/api_services.dart';
 import 'package:ignition_coworkingspace/widgets/text/text_widget.dart';
 
 /// Centralized snackbars (success / error / warning / info) for consistent UX.
@@ -151,6 +152,7 @@ abstract final class AppSnackbar {
 
   /// Strips a leading `Exception:` from thrown objects.
   static void errorFrom(Object err, {String title = 'Something went wrong'}) {
+    if (err is UnauthorizedException) return;
     final raw = err.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
     error(title, raw);
   }

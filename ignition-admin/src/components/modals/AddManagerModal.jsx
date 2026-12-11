@@ -12,6 +12,7 @@ export default function AddManagerModal({ onClose, onSave, branches, initial = n
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!name.trim() || !email.trim() || (!isEdit && !password.trim())) return
+    if (role !== 'super_admin' && !branchId) return
     const ok = await onSave?.({
       id: initial?.id ?? null,
       name: name.trim(),
@@ -88,9 +89,14 @@ export default function AddManagerModal({ onClose, onSave, branches, initial = n
           <label className="mb-2 block text-sm font-medium text-(--text-primary)" htmlFor="mgr-role">
             Role
           </label>
-          <select id="mgr-role" className="form-control" value={role} onChange={(e) => setRole(e.target.value)}>
+          <select id="mgr-role" className="form-control" value={role} onChange={(e) => {
+            const next = e.target.value
+            setRole(next)
+            if (next !== 'super_admin' && !branchId && branches[0]) setBranchId(branches[0].id)
+          }}>
             <option value="manager">Manager</option>
             <option value="super_admin">Super Admin</option>
+            <option value="office_boy">Office Boy</option>
           </select>
         </div>
         <div>
@@ -103,7 +109,9 @@ export default function AddManagerModal({ onClose, onSave, branches, initial = n
             value={branchId}
             onChange={(e) => setBranchId(e.target.value)}
             disabled={branches.length === 0}
+            required={role !== 'super_admin'}
           >
+            {role === 'super_admin' ? <option value="">All branches</option> : null}
             {branches.length === 0 ? (
               <option value="">No branches yet</option>
             ) : (

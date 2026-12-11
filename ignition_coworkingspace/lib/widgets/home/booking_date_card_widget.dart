@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:ignition_coworkingspace/core/constant/app_color.dart';
 import 'package:ignition_coworkingspace/core/constant/app_size.dart';
+import 'package:ignition_coworkingspace/core/utils/time_format_utils.dart';
 import 'package:ignition_coworkingspace/widgets/text/text_widget.dart';
 
 class BookingDateCardWidget extends StatelessWidget {
@@ -16,58 +17,49 @@ class BookingDateCardWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pretty = TimeFormatUtils.prettyDate(dateLabel);
     return Material(
       color: AppColors.bgCard,
-      elevation: 2,
-      shadowColor: const Color(0x1A0F172A),
       borderRadius: BorderRadius.circular(AppRadius.lg),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        child: Padding(
-          padding: EdgeInsets.all(AppSize.w4),
-          child: Row(
-            children: [
-              Container(
-                padding: EdgeInsets.all(AppSize.w2),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryBlue.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: AppSize.w4,
+              vertical: AppSize.h2,
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.calendar_today_rounded,
+                  color: AppColors.ink,
+                  size: 20,
                 ),
-                child: Icon(
-                  Icons.calendar_month_rounded,
-                  color: AppColors.primaryBlue,
-                  size: 26,
+                SizedBox(width: AppSize.w3),
+                Expanded(
+                  child: TextWidget(
+                    title: pretty.isEmpty ? dateLabel : pretty,
+                    textAlign: TextAlign.start,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    textColor: AppColors.ink,
+                  ),
                 ),
-              ),
-              SizedBox(width: AppSize.w4),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const TextWidget(
-                      title: 'Selected date',
-                      textAlign: TextAlign.start,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      textColor: AppColors.textMuted,
-                    ),
-                    SizedBox(height: AppSize.h0_5),
-                    TextWidget(
-                      title: dateLabel,
-                      textAlign: TextAlign.start,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      textColor: AppColors.textPrimary,
-                    ),
-                  ],
+                const TextWidget(
+                  title: 'Change',
+                  textAlign: TextAlign.end,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  textColor: AppColors.primaryGold,
                 ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.textMuted,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

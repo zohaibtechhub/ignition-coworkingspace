@@ -5,6 +5,7 @@ export default function ConfirmDialog({
   title = 'Are you sure?',
   message,
   confirmLabel = 'Confirm',
+  danger = false,
   onConfirm,
   onCancel,
 }) {
@@ -16,16 +17,16 @@ export default function ConfirmDialog({
       onClose={onCancel}
       footer={
         <>
-          <button type="button" className="btn btn-secondary" onClick={onCancel}>
+          <button type="button" className="btn btn-secondary w-full" onClick={onCancel}>
             Cancel
           </button>
-          <button type="button" className="btn btn-primary" onClick={onConfirm}>
+          <button type="button" className={`btn w-full ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={onConfirm}>
             {confirmLabel}
           </button>
         </>
       }
     >
-      {message ? <p className="text-sm">{message}</p> : null}
+      {message ? <p className="text-sm leading-relaxed text-(--text-secondary)">{message}</p> : null}
     </Modal>
   )
 }

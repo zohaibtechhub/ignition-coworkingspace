@@ -5,33 +5,33 @@ import 'package:ignition_coworkingspace/core/constant/app_size.dart';
 import 'package:ignition_coworkingspace/widgets/text/text_widget.dart';
 
 class SectionTitleWidget extends StatelessWidget {
-  const SectionTitleWidget({super.key, required this.title});
+  const SectionTitleWidget({super.key, required this.title, this.subtitle});
 
   final String title;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 4,
-          height: 22,
-          decoration: BoxDecoration(
-            color: AppColors.brandGold,
-            borderRadius: BorderRadius.circular(2),
-          ),
+        TextWidget(
+          title: title,
+          textAlign: TextAlign.start,
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+          textColor: AppColors.ink,
         ),
-        SizedBox(width: AppSize.w2),
-        Expanded(
-          child: TextWidget(
-            title: title,
+        if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
+          SizedBox(height: AppSize.h0_5),
+          TextWidget(
+            title: subtitle!,
             textAlign: TextAlign.start,
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            textColor: AppColors.textPrimary,
+            fontSize: 13,
+            fontWeight: FontWeight.w400,
+            textColor: AppColors.textSecondary,
           ),
-        ),
+        ],
       ],
     );
   }

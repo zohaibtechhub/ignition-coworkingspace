@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 class PrefUtil {
   static const String userId = "userId";
   static const String token = "token";
+  static const String fcmToken = "fcmToken";
+  static const String role = "role";
 
   static Future<SharedPreferences> get _instance async =>
       _prefs ??= await SharedPreferences.getInstance();

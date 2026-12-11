@@ -2,31 +2,66 @@ import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { useData } from '../context/DataContext.jsx'
 import AddManagerModal from '../components/modals/AddManagerModal.jsx'
+import ChangePasswordModal from '../components/modals/ChangePasswordModal.jsx'
 import ConfirmDialog from '../components/modals/ConfirmDialog.jsx'
-import { MobileField } from '../components/MobileField.jsx'
+import PageHeader from '../components/PageHeader.jsx'
+import RowMenu from '../components/RowMenu.jsx'
 
 export default function ManagersPage() {
-  const { branches, managers, addManager, updateManager, toggleManager, removeManager } = useData()
+  const { branches, managers, addManager, updateManager, changeManagerPassword, toggleManager, removeManager } = useData()
   const [modalOpen, setModalOpen] = useState(false)
   const [editingManager, setEditingManager] = useState(null)
+  const [passwordManager, setPasswordManager] = useState(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
   const [disableId, setDisableId] = useState(null)
 
   const branchLabel = (id) => branches.find((b) => b.id === id)?.name ?? '—'
-  const roleLabel = (role) => (role === 'super_admin' ? 'Super Admin' : 'Manager')
-
+  const roleLabel = (role) => {
+    switch (role) {
+      case 'super_admin':
+        return 'Super Admin'
+      case 'manager':
+        return 'Manager'
+      case 'office_boy':
+        return 'Office Boy'
+      default:
+        return role
+    }
+  }
   const empty = <p className="py-10 text-center text-sm text-(--text-muted)">No staff yet.</p>
+
+  const menuItems = (m) => [
+    {
+      label: 'Edit',
+      onClick: () => {
+        setEditingManager(m)
+        setModalOpen(true)
+      },
+    },
+    { label: 'Change password', onClick: () => setPasswordManager(m) },
+    {
+      label: m.disabled ? 'Enable' : 'Disable',
+      onClick: async () => {
+        if (m.disabled) {
+          try {
+            await toggleManager(m.id)
+            toast.success('Staff enabled')
+          } catch (error) {
+            toast.error(error.message || 'Failed to update staff status')
+          }
+        } else setDisableId(m.id)
+      },
+    },
+    { label: 'Remove', danger: true, onClick: () => setConfirmDeleteId(m.id) },
+  ]
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl">Staff</h1>
-        </div>
+      <PageHeader title="Staff" description="Managers and office staff who run a branch.">
         <button type="button" className="btn btn-primary" onClick={() => setModalOpen(true)}>
           Add staff
         </button>
-      </div>
+      </PageHeader>
 
       <div className="mt-6 md:hidden">
         {managers.length === 0 ? (
@@ -35,47 +70,19 @@ export default function ManagersPage() {
           <ul className="flex flex-col gap-3">
             {managers.map((m) => (
               <li key={m.id}>
-                <article className="card rounded-2xl p-4 shadow-sm">
-                  <div className="flex flex-col gap-3">
-                    <MobileField label="Name">{m.name}</MobileField>
-                    <MobileField label="Email">{m.email ?? '—'}</MobileField>
-                    <MobileField label="Password">{m.password ? '••••••••' : '—'}</MobileField>
-                    <MobileField label="Role">{roleLabel(m.role)}</MobileField>
-                    <MobileField label="Branch">{branchLabel(m.branchId)}</MobileField>
-                    <MobileField label="Status">
-                      {m.disabled ? <span className="badge badge-warning">Disabled</span> : <span className="badge badge-success">Active</span>}
-                    </MobileField>
+                <article className="card p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-(--ink)">{m.name}</p>
+                      <p className="truncate text-sm text-(--text-secondary)">{m.email ?? '—'}</p>
+                    </div>
+                    <RowMenu items={menuItems(m)} />
                   </div>
-                  <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-                    <button
-                      type="button"
-                      className="btn btn-secondary px-3 py-2 text-xs"
-                      onClick={() => {
-                        setEditingManager(m)
-                        setModalOpen(true)
-                      }}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary px-3 py-2 text-xs"
-                      onClick={async () => {
-                        if (m.disabled) {
-                          try {
-                            await toggleManager(m.id)
-                            toast.success('Staff enabled')
-                          } catch (error) {
-                            toast.error(error.message || 'Failed to update staff status')
-                          }
-                        } else setDisableId(m.id)
-                      }}
-                    >
-                      {m.disabled ? 'Enable' : 'Disable'}
-                    </button>
-                    <button type="button" className="btn btn-secondary px-3 py-2 text-xs text-(--error)" onClick={() => setConfirmDeleteId(m.id)}>
-                      Remove
-                    </button>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-(--text-secondary)">
+                    <span>{roleLabel(m.role)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="truncate">{branchLabel(m.branchId)}</span>
+                    {m.disabled ? <span className="badge badge-warning">Disabled</span> : <span className="badge badge-success">Active</span>}
                   </div>
                 </article>
               </li>
@@ -85,66 +92,36 @@ export default function ManagersPage() {
       </div>
 
       <div className="card mt-6 hidden overflow-hidden p-0 md:block md:overflow-x-auto">
-        <table className="w-full min-w-3xl border-collapse text-left text-sm">
+        <table className="data-table min-w-[48rem]">
           <thead>
-            <tr className="border-b border-[#E5E7EB] bg-(--bg-muted)">
-              <th className="px-4 py-3 font-medium">Name</th>
-              <th className="px-4 py-3 font-medium">Email</th>
-              <th className="px-4 py-3 font-medium">Password</th>
-              <th className="px-4 py-3 font-medium">Role</th>
-              <th className="px-4 py-3 font-medium">Branch</th>
-              <th className="px-4 py-3 font-medium">Status</th>
-              <th className="px-4 py-3 font-medium text-right">Actions</th>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Branch</th>
+              <th>Status</th>
+              <th className="text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
             {managers.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-(--text-muted)">
+                <td colSpan={6} className="px-4 py-8 text-center text-(--text-muted)">
                   No staff yet.
                 </td>
               </tr>
             ) : (
               managers.map((m) => (
-                <tr key={m.id} className="border-b border-[#E5E7EB] last:border-0">
-                  <td className="px-4 py-3 font-medium text-(--text-primary)">{m.name}</td>
-                  <td className="px-4 py-3 text-(--text-secondary)">{m.email ?? '—'}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-(--text-muted)">{m.password ? '••••••••' : '—'}</td>
-                  <td className="px-4 py-3 text-(--text-secondary)">{roleLabel(m.role)}</td>
-                  <td className="px-4 py-3 text-(--text-secondary)">{branchLabel(m.branchId)}</td>
-                  <td className="px-4 py-3">
+                <tr key={m.id}>
+                  <td className="cell-strong">{m.name}</td>
+                  <td>{m.email ?? '—'}</td>
+                  <td>{roleLabel(m.role)}</td>
+                  <td>{branchLabel(m.branchId)}</td>
+                  <td>
                     {m.disabled ? <span className="badge badge-warning">Disabled</span> : <span className="badge badge-success">Active</span>}
                   </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      className="btn btn-secondary mr-2 px-3 py-1.5 text-xs"
-                      onClick={() => {
-                        setEditingManager(m)
-                        setModalOpen(true)
-                      }}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary mr-2 px-3 py-1.5 text-xs"
-                      onClick={async () => {
-                        if (m.disabled) {
-                          try {
-                            await toggleManager(m.id)
-                            toast.success('Staff enabled')
-                          } catch (error) {
-                            toast.error(error.message || 'Failed to update staff status')
-                          }
-                        } else setDisableId(m.id)
-                      }}
-                    >
-                      {m.disabled ? 'Enable' : 'Disable'}
-                    </button>
-                    <button type="button" className="btn btn-secondary px-3 py-1.5 text-xs text-(--error)" onClick={() => setConfirmDeleteId(m.id)}>
-                      Remove
-                    </button>
+                  <td className="text-right">
+                    <RowMenu items={menuItems(m)} />
                   </td>
                 </tr>
               ))
@@ -181,11 +158,30 @@ export default function ManagersPage() {
         />
       ) : null}
 
+      {passwordManager ? (
+        <ChangePasswordModal
+          title="Change staff password"
+          subjectName={passwordManager.name}
+          onClose={() => setPasswordManager(null)}
+          onSave={async (password) => {
+            try {
+              await changeManagerPassword(passwordManager.id, password)
+              toast.success('Password updated')
+              return true
+            } catch (error) {
+              toast.error(error.message || 'Failed to change password')
+              return false
+            }
+          }}
+        />
+      ) : null}
+
       <ConfirmDialog
         open={Boolean(confirmDeleteId)}
         title="Remove staff?"
         message="They will lose access to this branch dashboard."
         confirmLabel="Remove"
+        danger
         onCancel={() => setConfirmDeleteId(null)}
         onConfirm={async () => {
           if (confirmDeleteId) {
@@ -205,6 +201,7 @@ export default function ManagersPage() {
         title="Disable staff?"
         message="They will lose access until re-enabled."
         confirmLabel="Disable"
+        danger
         onCancel={() => setDisableId(null)}
         onConfirm={async () => {
           if (disableId) {

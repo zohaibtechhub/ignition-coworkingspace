@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ignition_coworkingspace/core/constant/app_color.dart';
 import 'package:ignition_coworkingspace/core/constant/app_size.dart';
-import 'package:ignition_coworkingspace/widgets/home/elevated_card_widget.dart';
-import 'package:ignition_coworkingspace/widgets/home/round_icon_badge_widget.dart';
+import 'package:ignition_coworkingspace/widgets/shimmer/shimmer_widget.dart';
 import 'package:ignition_coworkingspace/widgets/text/text_widget.dart';
 
 class BookingQuotaCardWidget extends StatelessWidget {
@@ -13,6 +12,7 @@ class BookingQuotaCardWidget extends StatelessWidget {
     required this.usedThisMonth,
     required this.remainingThisMonth,
     required this.monthLabel,
+    this.extraPrice = 0,
   });
 
   final bool isInitialLoading;
@@ -20,79 +20,134 @@ class BookingQuotaCardWidget extends StatelessWidget {
   final int usedThisMonth;
   final int remainingThisMonth;
   final String monthLabel;
+  final num extraPrice;
 
   @override
   Widget build(BuildContext context) {
-    if (isInitialLoading && maxPerMonth == 0) {
-      return ElevatedCardWidget(
-        child: SizedBox(
-          height: AppSize.h8,
-          child: const Center(child: CircularProgressIndicator()),
-        ),
-      );
-    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.ink,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 14),
+        child: isInitialLoading && maxPerMonth == 0
+            ? const _QuotaSkeleton()
+            : _body(),
+      ),
+    );
+  }
 
+  Widget _body() {
     final progress = maxPerMonth > 0
         ? (usedThisMonth / maxPerMonth).clamp(0.0, 1.0)
         : 0.0;
-    final rem = remainingThisMonth;
+    final month = monthLabel.trim().isEmpty ? 'This month' : monthLabel.trim();
 
-    return ElevatedCardWidget(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextWidget(
+          title: month.toUpperCase(),
+          textAlign: TextAlign.start,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          textColor: AppColors.primaryGold,
+          letterSpacing: 1.1,
+        ),
+        SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            TextWidget(
+              title: '$remainingThisMonth',
+              textAlign: TextAlign.start,
+              fontSize: 32,
+              fontWeight: FontWeight.w800,
+              textColor: Colors.white,
+              height: 1,
+            ),
+            SizedBox(width: AppSize.w2),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: TextWidget(
+                title: remainingThisMonth == 1
+                    ? 'booking left'
+                    : 'bookings left',
+                textAlign: TextAlign.start,
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                textColor: Colors.white.withValues(alpha: 0.72),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: 12),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: LinearProgressIndicator(
+            value: progress,
+            minHeight: 6,
+            backgroundColor: Colors.white.withValues(alpha: 0.12),
+            color: remainingThisMonth == 0
+                ? AppColors.error
+                : AppColors.primaryGold,
+          ),
+        ),
+        SizedBox(height: 8),
+        TextWidget(
+          title: '$usedThisMonth of $maxPerMonth included bookings used',
+          textAlign: TextAlign.start,
+          fontSize: 13,
+          fontWeight: FontWeight.w400,
+          textColor: Colors.white.withValues(alpha: 0.62),
+        ),
+        if (remainingThisMonth == 0 && extraPrice > 0) ...[
+          SizedBox(height: AppSize.h2),
+          TextWidget(
+            title: 'Extra bookings are PKR $extraPrice each.',
+            textAlign: TextAlign.start,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            textColor: AppColors.primaryGold,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _QuotaSkeleton extends StatelessWidget {
+  const _QuotaSkeleton();
+
+  static const _base = Color(0x33FFFFFF);
+  static const _highlight = Color(0x55FFFFFF);
+
+  @override
+  Widget build(BuildContext context) {
+    return const Shimmer(
+      baseColor: _base,
+      highlightColor: _highlight,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          ShimmerBone(width: 88, height: 12, radius: 4),
+          SizedBox(height: 10),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              const RoundIconBadgeWidget(
-                icon: Icons.event_available_rounded,
-                color: AppColors.success,
-              ),
-              SizedBox(width: AppSize.w3),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const TextWidget(
-                      title: 'Monthly booking allowance',
-                      textAlign: TextAlign.start,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      textColor: AppColors.textMuted,
-                    ),
-                    SizedBox(height: AppSize.h0_5),
-                    TextWidget(
-                      title: monthLabel.isNotEmpty
-                          ? '$rem of $maxPerMonth used · $monthLabel'
-                          : '$rem of $maxPerMonth used this month',
-                      textAlign: TextAlign.start,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      textColor: AppColors.textPrimary,
-                    ),
-                  ],
-                ),
+              ShimmerBone(width: 36, height: 32, radius: 6),
+              SizedBox(width: 10),
+              Padding(
+                padding: EdgeInsets.only(bottom: 4),
+                child: ShimmerBone(width: 108, height: 14, radius: 4),
               ),
             ],
           ),
-          SizedBox(height: AppSize.h3),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.sm),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 8,
-              backgroundColor: AppColors.bgMuted,
-              color: rem == 0 ? AppColors.error : AppColors.success,
-            ),
-          ),
-          SizedBox(height: AppSize.h2),
-          TextWidget(
-            title:
-                'System limit: max $maxPerMonth active bookings per user per month (pending + approved).',
-            textAlign: TextAlign.start,
-            fontSize: 12,
-            fontWeight: FontWeight.w400,
-            textColor: AppColors.textSecondary,
-          ),
+          SizedBox(height: 14),
+          ShimmerBone(height: 6, radius: 99),
+          SizedBox(height: 10),
+          ShimmerBone(width: 180, height: 12, radius: 4),
         ],
       ),
     );

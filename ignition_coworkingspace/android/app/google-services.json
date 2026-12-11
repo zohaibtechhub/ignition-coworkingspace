@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "432670585211",
+    "project_id": "ignition-booking",
+    "storage_bucket": "ignition-booking.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:432670585211:android:ccc6db579923f52ee2cdde",
+        "android_client_info": {
+          "package_name": "com.app.ignition_coworkingspace"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAdd_PjJLZRK076A_PSbX_jTukuQmLaQWQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

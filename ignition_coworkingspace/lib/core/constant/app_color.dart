@@ -15,6 +15,11 @@ class AppColors {
   static const Color bgCard = Color(0xFFFFFFFF);
   static const Color bgMuted = Color(0xFFEEF3FA);
 
+  /// Member app only. Staff screens keep [bgMain] / [primaryBlue].
+  static const Color canvas = Color(0xFFF4F1EB);
+  static const Color ink = Color(0xFF17191E);
+  static const Color line = Color(0xFFE6DFD4);
+
   // Text
   static const Color textPrimary = Color(0xFF1F2A37);
   static const Color textSecondary = Color(0xFF6B7280);
@@ -31,6 +36,7 @@ class AppRadius {
   static const double sm = 8;
   static const double md = 12;
   static const double lg = 16;
+  static const double xl = 22;
 }
 
 class AppShadows {
@@ -52,6 +58,13 @@ class AppShadows {
 }
 
 class AppTheme {
+  static const TextStyle hintStyle = TextStyle(
+    color: AppColors.textSecondary,
+    fontSize: 16,
+    fontWeight: FontWeight.w400,
+    height: 1.25,
+  );
+
   static ThemeData lightTheme = ThemeData(
     scaffoldBackgroundColor: AppColors.bgMain,
 
@@ -96,7 +109,7 @@ class AppTheme {
         borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.5),
       ),
 
-      hintStyle: const TextStyle(color: AppColors.textMuted),
+      hintStyle: hintStyle,
     ),
 
     elevatedButtonTheme: ElevatedButtonThemeData(

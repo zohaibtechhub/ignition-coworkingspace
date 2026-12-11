@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Building2, CalendarDays, LayoutDashboard, LogOut, Settings, UserCog, Users, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '../context/AuthContext.jsx'
+import ConfirmDialog from './modals/ConfirmDialog.jsx'
 import logo from '../assets/logo.png'
 
 const navItems = [
@@ -19,6 +20,7 @@ export default function Sidebar({ mobileOpen, onMobileClose }) {
   const location = useLocation()
   const { user, logout } = useAuth()
   const skipCloseOnMount = useRef(true)
+  const [confirmLogout, setConfirmLogout] = useState(false)
   const visibleNavItems = user?.role === 'manager' ? navItems.filter((item) => item.to !== '/staff' && item.to !== '/settings') : navItems
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export default function Sidebar({ mobileOpen, onMobileClose }) {
   }, [location.pathname, onMobileClose])
 
   const handleLogout = () => {
+    setConfirmLogout(false)
     onMobileClose?.()
     logout()
     toast.success('Signed out')
@@ -38,17 +41,15 @@ export default function Sidebar({ mobileOpen, onMobileClose }) {
 
   const navBody = (
     <>
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200/90 px-4 md:h-[4.25rem] md:px-5">
-        <NavLink
-          to="/dashboard"
-          className="flex min-w-0 shrink items-center py-1 no-underline"
-          onClick={onMobileClose}
-        >
-          <img src={logo} alt="Ignition" className="h-8 w-auto max-w-[10.5rem] object-contain object-left md:h-9" />
-        </NavLink>
+      <div className="flex items-start justify-between gap-3 px-4 pb-4 pt-5">
+        <div className="min-w-0">
+          <img src={logo} alt="Ignition" className="h-8 w-auto max-w-[9.5rem] object-contain object-left" />
+          <p className="mt-4 truncate text-sm font-semibold text-(--text-primary)">{user?.name ?? 'Admin'}</p>
+          <p className="truncate text-xs text-(--text-secondary)">{user?.email}</p>
+        </div>
         <button
           type="button"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--bg-muted) md:hidden"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-(--text-secondary) hover:bg-(--bg-muted) md:hidden"
           onClick={onMobileClose}
           aria-label="Close menu"
         >
@@ -56,49 +57,59 @@ export default function Sidebar({ mobileOpen, onMobileClose }) {
         </button>
       </div>
 
-      <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-3 md:p-4" aria-label="Main navigation">
+      <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3" aria-label="Main navigation">
         {visibleNavItems.map(({ to, label, Icon }) => (
           <NavLink
             key={to}
             to={to}
             className={({ isActive }) =>
               [
-                'group flex items-center gap-3 rounded-xl border-l-[3px] py-2.5 pl-[13px] pr-3 text-sm font-medium no-underline transition-colors duration-200',
+                'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm no-underline transition-colors',
                 isActive
-                  ? 'border-l-[var(--primary-blue)] bg-[color-mix(in_srgb,var(--primary-blue)_9%,transparent)] text-[var(--primary-blue)]'
-                  : 'border-l-transparent text-(--text-secondary) hover:border-l-slate-200 hover:bg-(--bg-muted) hover:text-(--text-primary)',
+                  ? 'bg-(--bg-main) font-semibold text-(--ink) shadow-[inset_3px_0_0_var(--primary-gold)]'
+                  : 'font-medium text-(--text-secondary) hover:bg-(--bg-main) hover:text-(--text-primary)',
               ].join(' ')
             }
           >
-            <Icon className="h-5 w-5 shrink-0 opacity-90" strokeWidth={1.75} />
+            <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
             <span className="truncate">{label}</span>
           </NavLink>
         ))}
       </nav>
 
-      <div className="shrink-0 border-t border-slate-200/90 p-3 md:p-4">
+      <div className="shrink-0 border-t border-(--line) p-3">
         <button
           type="button"
-          className="flex w-full items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-left text-sm font-medium text-(--text-secondary) transition-colors hover:border-slate-200 hover:bg-(--bg-muted) hover:text-(--text-primary)"
-          onClick={handleLogout}
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-(--error) transition-colors hover:bg-white"
+          onClick={() => setConfirmLogout(true)}
         >
-          <LogOut className="h-5 w-5 shrink-0" strokeWidth={1.75} />
-          Logout
+          <LogOut className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75} />
+          Log out
         </button>
       </div>
     </>
   )
 
   return (
-    <aside
-      className={[
-        'fixed inset-y-0 left-0 z-50 flex w-[min(17.5rem,calc(100vw-3rem))] max-w-[280px] flex-col bg-white shadow-[4px_0_24px_rgba(15,23,42,0.08)] transition-transform duration-300 ease-out',
-        'max-md:border-r max-md:border-slate-200/80',
-        mobileOpen ? 'max-md:translate-x-0' : 'max-md:-translate-x-full',
-        'md:static md:z-0 md:w-60 md:max-w-none md:translate-x-0 md:shrink-0 md:shadow-none md:shadow-[inset_-1px_0_0_rgba(15,23,42,0.06)]',
-      ].join(' ')}
-    >
-      {navBody}
-    </aside>
+    <>
+      <aside
+        className={[
+          'fixed inset-y-0 left-0 z-50 flex w-[min(18rem,calc(100vw-3rem))] max-w-[280px] flex-col border-r border-(--line) bg-white transition-transform duration-300 ease-out',
+          mobileOpen ? 'max-md:translate-x-0' : 'max-md:-translate-x-full',
+          'md:static md:z-0 md:w-60 md:max-w-none md:translate-x-0 md:shrink-0',
+        ].join(' ')}
+      >
+        {navBody}
+      </aside>
+      <ConfirmDialog
+        open={confirmLogout}
+        title="Log out"
+        message="Sign out of the admin account?"
+        confirmLabel="Log out"
+        danger
+        onCancel={() => setConfirmLogout(false)}
+        onConfirm={handleLogout}
+      />
+    </>
   )
 }
