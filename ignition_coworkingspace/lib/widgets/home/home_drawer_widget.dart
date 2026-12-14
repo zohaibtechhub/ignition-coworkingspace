@@ -3,8 +3,13 @@ import 'package:get/get.dart';
 import 'package:ignition_coworkingspace/controllers/auth/auth_controller.dart';
 import 'package:ignition_coworkingspace/core/constant/app_color.dart';
 import 'package:ignition_coworkingspace/core/constant/app_routes.dart';
+import 'package:ignition_coworkingspace/core/services/api_services.dart';
+import 'package:ignition_coworkingspace/core/services/user_auth_service.dart';
+import 'package:ignition_coworkingspace/core/utils/app_snackbar.dart';
 import 'package:ignition_coworkingspace/views/home/booking_history_view.dart';
 import 'package:ignition_coworkingspace/widgets/dialog/confirm_dialog_widget.dart';
+import 'package:ignition_coworkingspace/widgets/drawer/drawer_item_widget.dart';
+import 'package:ignition_coworkingspace/widgets/home/change_password_dialog_widget.dart';
 import 'package:ignition_coworkingspace/widgets/text/text_widget.dart';
 
 class HomeDrawerWidget extends StatelessWidget {
@@ -24,6 +29,30 @@ class HomeDrawerWidget extends StatelessWidget {
   void _closeThen(BuildContext context, VoidCallback action) {
     Navigator.pop(context);
     action();
+  }
+
+  Future<void> _changePassword(AuthController auth) async {
+    final result = await ChangePasswordDialogWidget.show();
+    if (result == null) return;
+
+    final token = auth.sessionToken?.trim() ?? '';
+    if (token.isEmpty) {
+      AppSnackbar.warning('Password', 'Sign in again to change your password.');
+      return;
+    }
+
+    try {
+      await UserAuthService().changePassword(
+        bearerToken: token,
+        currentPassword: result.current,
+        newPassword: result.next,
+      );
+      AppSnackbar.success('Password updated');
+    } on UnauthorizedException {
+      // Session expiry already sends the user to login.
+    } catch (e) {
+      AppSnackbar.errorFrom(e, title: 'Password');
+    }
   }
 
   @override
@@ -98,7 +127,7 @@ class HomeDrawerWidget extends StatelessWidget {
               ),
               const Divider(height: 1, color: AppColors.line),
               const SizedBox(height: 8),
-              _DrawerItem(
+              DrawerItemWidget(
                 icon: Icons.calendar_today_rounded,
                 title: 'Book a desk',
                 selected: !bookingsActive,
@@ -106,7 +135,7 @@ class HomeDrawerWidget extends StatelessWidget {
                   if (bookingsActive) Get.back();
                 }),
               ),
-              _DrawerItem(
+              DrawerItemWidget(
                 icon: Icons.receipt_long_rounded,
                 title: 'Your bookings',
                 selected: bookingsActive,
@@ -118,7 +147,12 @@ class HomeDrawerWidget extends StatelessWidget {
               ),
               const Spacer(),
               const Divider(height: 1, color: AppColors.line),
-              _DrawerItem(
+              DrawerItemWidget(
+                icon: Icons.lock_outline_rounded,
+                title: 'Change password',
+                onTap: () => _closeThen(context, () => _changePassword(auth)),
+              ),
+              DrawerItemWidget(
                 icon: Icons.logout_rounded,
                 title: 'Log out',
                 destructive: true,
@@ -138,67 +172,6 @@ class HomeDrawerWidget extends StatelessWidget {
             ],
           );
         }),
-      ),
-    );
-  }
-}
-
-class _DrawerItem extends StatelessWidget {
-  const _DrawerItem({
-    required this.icon,
-    required this.title,
-    required this.onTap,
-    this.selected = false,
-    this.destructive = false,
-  });
-
-  final IconData icon;
-  final String title;
-  final VoidCallback onTap;
-  final bool selected;
-  final bool destructive;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = destructive ? AppColors.error : AppColors.ink;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Material(
-        color: selected ? AppColors.bgCard : Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          side: selected
-              ? const BorderSide(color: AppColors.line)
-              : BorderSide.none,
-        ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          child: SizedBox(
-            height: 48,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Icon(icon, size: 20, color: color),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextWidget(
-                      title: title,
-                      textAlign: TextAlign.start,
-                      fontSize: 15,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      textColor: color,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

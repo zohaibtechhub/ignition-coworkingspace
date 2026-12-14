@@ -26,7 +26,11 @@ class HomeController extends GetxController {
   final quotaMax = 0.obs;
   final quotaUsed = 0.obs;
   final quotaRemaining = 0.obs;
-  final quotaExtraPrice = 0.0.obs; // Extra booking price in PKR
+  final quotaDayMax = 3.obs;
+  final quotaDayUsed = 0.obs;
+  final quotaDayRemaining = 3.obs;
+  final quotaExtraPrice = 0.0.obs;
+  final extraBookingAllowed = false.obs;
   final quotaMonthLabel = ''.obs;
   final quotaLoading = false.obs;
 
@@ -68,16 +72,27 @@ class HomeController extends GetxController {
   }
 
   /// Hide a slot once its end hour is reached (e.g. 6:00–7:00 stays until 7:00).
-  static bool isSlotEnded(String ymd, String endTime) {
-    final endsAt = slotDateTimeAt(ymd, endTime);
+  /// 12:00 AM is the next midnight, so 11:00 PM–12:00 AM stays until then.
+  static bool isSlotEnded(String ymd, String startTime, String endTime) {
+    final startsAt = slotDateTimeAt(ymd, startTime);
+    var endsAt = slotDateTimeAt(ymd, endTime);
     if (endsAt == null) return false;
+    if (startsAt != null && !endsAt.isAfter(startsAt)) {
+      endsAt = endsAt.add(const Duration(days: 1));
+    }
     return !DateTime.now().isBefore(endsAt);
   }
 
   List<Map<String, dynamic>> get visibleSlots {
     final ymd = formatYmd(selectedDate.value);
     return slots
-        .where((s) => !isSlotEnded(ymd, '${s['endTime'] ?? ''}'))
+        .where(
+          (s) => !isSlotEnded(
+            ymd,
+            '${s['startTime'] ?? ''}',
+            '${s['endTime'] ?? ''}',
+          ),
+        )
         .toList();
   }
 
@@ -107,14 +122,28 @@ class HomeController extends GetxController {
     if (userBranchId == null || userBranchId!.isEmpty) return;
     quotaLoading.value = true;
     try {
-      final month = formatYmd(selectedDate.value).substring(0, 7);
-      final data = await _bookingService.fetchBookingQuota(month: month);
+      final ymd = formatYmd(selectedDate.value);
+      final month = ymd.substring(0, 7);
+      final data = await _bookingService.fetchBookingQuota(
+        month: month,
+        date: ymd,
+      );
       quotaMax.value = _intFrom(data['maxPerMonth']);
       quotaUsed.value = _intFrom(data['usedThisMonth']);
       quotaRemaining.value = _intFrom(data['remainingThisMonth']);
+      final dayMax = _intFrom(data['maxPerDay']);
+      quotaDayMax.value = dayMax > 0 ? dayMax : 3;
+      quotaDayUsed.value = _intFrom(data['usedThisDay']);
+      if (data['remainingThisDay'] != null) {
+        quotaDayRemaining.value = _intFrom(data['remainingThisDay']);
+      } else {
+        final left = quotaDayMax.value - quotaDayUsed.value;
+        quotaDayRemaining.value = left < 0 ? 0 : left;
+      }
       quotaExtraPrice.value = _numFrom(
         data['extraBookingPrice'] ?? data['extra_booking_price'],
       );
+      extraBookingAllowed.value = data['extraBookingAllowed'] == true;
       quotaMonthLabel.value = '${data['monthLabel'] ?? month}';
     } catch (e) {
       AppSnackbar.errorFrom(e, title: 'Booking limit');
@@ -234,6 +263,21 @@ class HomeController extends GetxController {
     final status = '${slot['status'] ?? ''}';
     if (status != 'available') return;
 
+    if (quotaDayRemaining.value <= 0) {
+      AppSnackbar.warning(
+        'Daily limit',
+        'You can book at most ${quotaDayMax.value} slots on the same day.',
+      );
+      return;
+    }
+    if (quotaRemaining.value <= 0 && !extraBookingAllowed.value) {
+      AppSnackbar.warning(
+        'Monthly limit',
+        'Monthly booking limit reached. Extra requests are not allowed.',
+      );
+      return;
+    }
+
     final idStr = userBranchId;
     final branchId = int.tryParse(idStr ?? '');
     if (branchId == null) {
@@ -253,20 +297,16 @@ class HomeController extends GetxController {
     final start = _hm('${slot['startTime'] ?? ''}');
     final end = _hm('${slot['endTime'] ?? ''}');
     final label = TimeFormatUtils.fromSlot(slot);
-    final isExtraRequest = quotaRemaining.value <= 0;
 
-    final details = <String>[prettyDay, label];
-    if (isExtraRequest && quotaExtraPrice.value > 0) {
-      details.add('PKR ${quotaExtraPrice.value}');
-    }
-
+    final isExtra = quotaRemaining.value <= 0 && extraBookingAllowed.value;
+    final extraAmount = quotaExtraPrice.value.round();
     final ok = await AppConfirmDialog.show(
-      title: isExtraRequest ? 'Extra booking' : 'Request this time',
-      message: isExtraRequest
-          ? 'Your included bookings are used up. This request needs approval.'
+      title: isExtra ? 'Extra booking · PKR $extraAmount' : 'Request this time',
+      message: isExtra
+          ? 'This is an extra booking and costs PKR $extraAmount. Send it for approval?'
           : 'Send this request for approval?',
       confirmLabel: 'Request',
-      details: details,
+      details: <String>[prettyDay, label],
     );
     if (ok != true) return;
 
@@ -281,15 +321,10 @@ class HomeController extends GetxController {
         visitorEmail: email,
       );
 
-      final msg =
-          res['message']?.toString() ??
-          (isExtraRequest
-              ? 'Extra booking request submitted for approval.'
-              : 'Your booking request is pending approval.');
-
       AppSnackbar.success(
-        isExtraRequest ? 'Extra Request Submitted' : 'Booking requested',
-        msg,
+        'Booking requested',
+        res['message']?.toString() ??
+            'Your booking request is pending approval.',
       );
 
       await Future.wait([loadQuota(), loadSlots()]);
@@ -302,6 +337,7 @@ class HomeController extends GetxController {
         await loadSlots();
       } else {
         AppSnackbar.errorFrom(e, title: 'Booking');
+        await loadQuota();
       }
     } finally {
       bookingSubmitting.value = false;

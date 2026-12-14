@@ -4,6 +4,7 @@ import pool from "../config/database.js";
 import { sendSuccess, sendError } from "../utils/response.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { signUserToken, verifyUserBearer } from "../utils/userToken.js";
+import { MONTHLY_BOOKING_LIMIT, EXTRA_BOOKING_PRICE, isExtraBooking } from "../utils/bookingLimits.js";
 
 const router = Router();
 
@@ -42,7 +43,7 @@ const requireUserAuth = asyncHandler(async (req, res, next) => {
 
   const user = rows?.[0];
   if (!user) return sendError(res, "user not found", 401);
-  if (Number(user.is_blocked) === 1) return sendError(res, "account is blocked", 403);
+  if (Number(user.is_blocked) === 1) return sendError(res, "account is blocked", 401);
 
   req.user = user;
   next();
@@ -161,6 +162,43 @@ router.get(
   })
 );
 
+router.patch(
+  "/users/me/password",
+  requireUserAuth,
+  asyncHandler(async (req, res) => {
+    const currentPassword = String(req.body?.currentPassword ?? "").trim();
+    const newPassword = String(req.body?.password ?? req.body?.newPassword ?? "").trim();
+
+    if (!currentPassword || !newPassword) {
+      return sendError(res, "current password and new password are required", 400);
+    }
+    if (newPassword.length < 6) {
+      return sendError(res, "password must be at least 6 characters", 400);
+    }
+    if (currentPassword === newPassword) {
+      return sendError(res, "choose a different password", 400);
+    }
+
+    const [rows] = await pool.execute(
+      "SELECT password_hash FROM users WHERE id = ? LIMIT 1",
+      [req.user.id]
+    );
+    const hash = rows?.[0]?.password_hash;
+    if (!hash) return sendError(res, "user not found", 404);
+
+    const matches = await bcrypt.compare(currentPassword, hash);
+    if (!matches) return sendError(res, "current password is incorrect", 400);
+
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await pool.execute("UPDATE users SET password_hash = ? WHERE id = ?", [
+      passwordHash,
+      req.user.id
+    ]);
+
+    sendSuccess(res, { passwordUpdated: true });
+  })
+);
+
 // ==========================================
 // USER BOOKINGS & REQUEST MORE ROUTES
 // ==========================================
@@ -180,35 +218,51 @@ router.post(
       return sendError(res, "branchId is required", 400);
     }
 
-    // 1. Fetch system settings (Limits & Extra Pricing)
-    const [settingRows] = await pool.execute(
-      "SELECT max_bookings_per_user_month, extra_booking_price FROM system_settings LIMIT 1"
-    );
-    const settings = settingRows[0] || { max_bookings_per_user_month: 10, extra_booking_price: "0.00" };
+    const maxBookingsPerDay = 3;
+    const dayKey = String(bookingDate).slice(0, 10);
 
-    // 2. Count active user bookings in the requested month
-    const yearMonth = bookingDate.substring(0, 7); // 'YYYY-MM'
+    const [dayCountRows] = await pool.execute(
+      `SELECT COUNT(*) AS total
+       FROM bookings
+       WHERE user_id = ?
+         AND booking_date = ?
+         AND status IN ('pending', 'approved', 'requested_more')`,
+      [req.user.id, dayKey]
+    );
+    if (Number(dayCountRows[0]?.total ?? 0) >= maxBookingsPerDay) {
+      return sendError(
+        res,
+        `You can book at most ${maxBookingsPerDay} slots on the same day.`,
+        400
+      );
+    }
+
+    const yearMonth = dayKey.substring(0, 7);
     const [userCountRows] = await pool.execute(
-      `SELECT COUNT(*) AS total 
-       FROM bookings 
-       WHERE user_id = ? 
-         AND DATE_FORMAT(booking_date, '%Y-%m') = ? 
+      `SELECT COUNT(*) AS total
+       FROM bookings
+       WHERE user_id = ?
+         AND DATE_FORMAT(booking_date, '%Y-%m') = ?
          AND status IN ('pending', 'approved', 'requested_more')`,
       [req.user.id, yearMonth]
     );
-    const currentBookingsCount = Number(userCountRows[0]?.total ?? 0);
+    const usedMonth = Number(userCountRows[0]?.total ?? 0);
+    if (usedMonth >= MONTHLY_BOOKING_LIMIT && !isExtraBooking) {
+      return sendError(res, "Monthly booking limit reached. Extra requests are not allowed.", 400);
+    }
 
-    // 3. Determine if this exceeds limit and should be marked as an extra booking
-    const maxAllowed = Number(settings.max_bookings_per_user_month);
-    const isExtraBooking = currentBookingsCount >= maxAllowed;
+    let bookingStatus = "pending";
+    let extraBookingFlag = 0;
+    let bookingPrice = "0.00";
+    if (usedMonth >= MONTHLY_BOOKING_LIMIT) {
+      bookingStatus = "requested_more";
+      extraBookingFlag = 1;
+      bookingPrice = EXTRA_BOOKING_PRICE.toFixed(2);
+    }
 
-    const bookingStatus = isExtraBooking ? "requested_more" : "pending";
-    const bookingPrice = isExtraBooking ? settings.extra_booking_price : "0.00";
-
-    // 4. Check for double booking conflict on the same branch slot
     const [conflictRows] = await pool.execute(
-      `SELECT id FROM bookings 
-       WHERE branch_id = ? AND booking_date = ? AND start_time = ? AND status <> 'cancelled' 
+      `SELECT id FROM bookings
+       WHERE branch_id = ? AND booking_date = ? AND start_time = ? AND status <> 'cancelled'
        LIMIT 1`,
       [branchId, bookingDate, startTime]
     );
@@ -216,12 +270,11 @@ router.post(
       return sendError(res, "This time slot is already booked for this branch", 409);
     }
 
-    // 5. Insert Booking Record
     const [result] = await pool.execute(
-      `INSERT INTO bookings 
-        (branch_id, booking_date, start_time, end_time, status, is_extra_booking, price, user_id) 
+      `INSERT INTO bookings
+        (branch_id, booking_date, start_time, end_time, status, is_extra_booking, price, user_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [branchId, bookingDate, startTime, endTime, bookingStatus, isExtraBooking ? 1 : 0, bookingPrice, req.user.id]
+      [branchId, bookingDate, startTime, endTime, bookingStatus, extraBookingFlag, bookingPrice, req.user.id]
     );
 
     sendSuccess(
@@ -233,11 +286,9 @@ router.post(
         startTime,
         endTime,
         status: bookingStatus,
-        isExtraBooking,
+        isExtraBooking: extraBookingFlag === 1,
         price: Number(bookingPrice),
-        message: isExtraBooking
-          ? "Monthly booking limit reached. Your extra booking request has been submitted for approval."
-          : "Booking request submitted successfully."
+        message: "Booking request submitted successfully."
       },
       201
     );
@@ -261,11 +312,6 @@ router.get(
       [req.user.id, currentYearMonth]
     );
     const usageThisMonth = Number(userCountRows[0]?.total ?? 0);
-
-    const [settingRows] = await pool.execute(
-      "SELECT max_bookings_per_user_month, extra_booking_price FROM system_settings LIMIT 1"
-    );
-    const settings = settingRows[0] || { max_bookings_per_user_month: 10, extra_booking_price: "0.00" };
 
     // Total count
     const [countRows] = await pool.execute(
@@ -303,9 +349,10 @@ router.get(
       items,
       monthlyUsage: {
         usageThisMonth,
-        maxMonthlyBookings: Number(settings.max_bookings_per_user_month),
-        extraBookingPrice: Number(settings.extra_booking_price),
-        limitReached: usageThisMonth >= Number(settings.max_bookings_per_user_month)
+        maxMonthlyBookings: MONTHLY_BOOKING_LIMIT,
+        extraBookingPrice: EXTRA_BOOKING_PRICE,
+        extraBookingAllowed: isExtraBooking,
+        limitReached: !isExtraBooking && usageThisMonth >= MONTHLY_BOOKING_LIMIT
       },
       pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
     });
@@ -315,6 +362,102 @@ router.get(
 // ==========================================
 // STAFF ADMINISTRATIVE USER MANAGEMENT ROUTES
 // ==========================================
+
+router.get(
+  "/users/booking-remaining",
+  requireStaffKey,
+  asyncHandler(async (req, res) => {
+    const page = Math.max(1, toInt(req.query.page, 1));
+    const limit = Math.min(100, Math.max(1, toInt(req.query.limit, 20)));
+    const offset = (page - 1) * limit;
+    const monthRef = String(req.query.month ?? "").trim();
+
+    let year;
+    let month;
+    if (/^\d{4}-\d{2}$/.test(monthRef)) {
+      const parts = monthRef.split("-").map(Number);
+      year = parts[0];
+      month = parts[1];
+    } else {
+      const now = new Date();
+      year = now.getFullYear();
+      month = now.getMonth() + 1;
+    }
+    if (!year || month < 1 || month > 12) {
+      return sendError(res, "month must be YYYY-MM", 400);
+    }
+
+    const staffId = Number.parseInt(String(req.headers["x-staff-id"] ?? ""), 10);
+    let branchId = null;
+    if (!Number.isNaN(staffId)) {
+      const [staffRows] = await pool.execute(
+        "SELECT role, branch_id, is_disabled FROM staff_accounts WHERE id = ? LIMIT 1",
+        [staffId]
+      );
+      const staff = staffRows?.[0];
+      if (!staff || Number(staff.is_disabled) === 1) {
+        return sendError(res, "staff account not found", 401);
+      }
+      if (staff.role === "manager" || staff.role === "office_boy") {
+        if (staff.branch_id == null) {
+          return sendError(res, "your account has no branch assigned", 403);
+        }
+        branchId = Number(staff.branch_id);
+      }
+    }
+
+    const maxPerMonth = MONTHLY_BOOKING_LIMIT;
+
+    const whereSql = branchId == null ? "" : "WHERE u.branch_id = ?";
+    const whereParams = branchId == null ? [] : [branchId];
+
+    const [countRows] = await pool.execute(
+      `SELECT COUNT(*) AS total FROM users u ${whereSql}`,
+      whereParams
+    );
+    const total = Number(countRows?.[0]?.total ?? 0);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+
+    const [rows] = await pool.execute(
+      `SELECT u.id, u.full_name, u.email, u.branch_id, u.is_blocked, br.name AS branch_name,
+              COUNT(b.id) AS used_this_month
+       FROM users u
+       LEFT JOIN branches br ON br.id = u.branch_id
+       LEFT JOIN bookings b
+         ON b.user_id = u.id
+        AND YEAR(b.booking_date) = ?
+        AND MONTH(b.booking_date) = ?
+        AND b.status IN ('pending', 'approved', 'requested_more')
+       ${whereSql}
+       GROUP BY u.id, u.full_name, u.email, u.branch_id, u.is_blocked, br.name
+       ORDER BY used_this_month DESC, u.full_name ASC
+       LIMIT ? OFFSET ?`,
+      [year, month, ...whereParams, limit, offset]
+    );
+
+    const items = rows.map((row) => {
+      const used = Number(row.used_this_month ?? 0);
+      return {
+        id: String(row.id),
+        name: row.full_name,
+        email: row.email,
+        branchId: row.branch_id ? String(row.branch_id) : null,
+        branchName: row.branch_name ?? null,
+        blocked: Number(row.is_blocked) === 1,
+        maxPerMonth,
+        usedThisMonth: used,
+        remainingThisMonth: Math.max(0, maxPerMonth - used)
+      };
+    });
+
+    sendSuccess(res, {
+      monthLabel: `${year}-${String(month).padStart(2, "0")}`,
+      maxPerMonth,
+      items,
+      pagination: { page, limit, total, totalPages }
+    });
+  })
+);
 
 router.get(
   "/users",

@@ -10,45 +10,34 @@ class SlotChipWidget extends StatelessWidget {
     required this.bookingBusy,
     required this.canBook,
     required this.onAvailableTap,
-    this.onConfirmExtraBooking,
   });
 
   final Map<String, dynamic> slot;
   final bool bookingBusy;
   final bool canBook;
   final VoidCallback onAvailableTap;
-  final VoidCallback? onConfirmExtraBooking;
 
   @override
   Widget build(BuildContext context) {
     final status = '${slot['status'] ?? ''}';
     final fullLabel = TimeFormatUtils.fromSlot(slot);
     final available = status == 'available';
+    final bookable = available && canBook;
 
     final accent = switch (status) {
-      'available' => AppColors.primaryGold,
+      'available' when canBook => AppColors.primaryGold,
+      'available' => AppColors.textMuted,
       'pending' => AppColors.warning,
       _ => AppColors.line,
     };
 
     return Material(
-      color: available ? AppColors.bgCard : AppColors.canvas,
+      color: bookable ? AppColors.bgCard : AppColors.canvas,
       borderRadius: BorderRadius.circular(AppRadius.lg),
       child: InkWell(
-        onTap: !available
+        onTap: !available || bookingBusy
             ? null
-            : () {
-                if (bookingBusy) return;
-                if (!canBook) {
-                  if (onConfirmExtraBooking != null) {
-                    onConfirmExtraBooking!();
-                  } else {
-                    onAvailableTap();
-                  }
-                  return;
-                }
-                onAvailableTap();
-              },
+            : () => onAvailableTap(),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         child: Ink(
           decoration: BoxDecoration(
@@ -74,7 +63,7 @@ class SlotChipWidget extends StatelessWidget {
                     textAlign: TextAlign.start,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    textColor: available ? AppColors.ink : AppColors.textMuted,
+                    textColor: bookable ? AppColors.ink : AppColors.textMuted,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

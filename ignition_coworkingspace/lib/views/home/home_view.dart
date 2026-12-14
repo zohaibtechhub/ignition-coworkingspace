@@ -44,7 +44,6 @@ class HomeView extends GetView<HomeController> {
                         usedThisMonth: controller.quotaUsed.value,
                         remainingThisMonth: controller.quotaRemaining.value,
                         monthLabel: controller.quotaMonthLabel.value,
-                        extraPrice: controller.quotaExtraPrice.value,
                       ),
                     ),
                     SizedBox(height: 20),
@@ -68,7 +67,6 @@ class HomeView extends GetView<HomeController> {
                         bookingBusy: controller.bookingSubmitting.value,
                         canBook: controller.quotaRemaining.value > 0,
                         onSlotTap: controller.confirmAndBook,
-                        onConfirmExtraBooking: controller.confirmAndBook,
                       ),
                     ),
                     Obx(() {

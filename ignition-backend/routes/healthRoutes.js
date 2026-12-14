@@ -13,7 +13,7 @@ router.get("/health", asyncHandler(async (_req, res) => {
     database = "connected";
   }
 
-  sendSuccess(res, { status: "ok", database });
+  sendSuccess(res, { status: "ok", database, statusCode: 200 });
 }));
 
 export default router;

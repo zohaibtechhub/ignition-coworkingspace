@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:ignition_coworkingspace/controllers/auth/auth_controller.dart';
 import 'package:ignition_coworkingspace/controllers/home/staff_booking_controller.dart';
 import 'package:ignition_coworkingspace/core/constant/app_color.dart';
-import 'package:ignition_coworkingspace/core/constant/app_routes.dart';
 import 'package:ignition_coworkingspace/core/constant/app_size.dart';
-import 'package:ignition_coworkingspace/widgets/dialog/confirm_dialog_widget.dart';
 import 'package:ignition_coworkingspace/widgets/shimmer/shimmer_widget.dart';
 import 'package:ignition_coworkingspace/widgets/staffbooking/staff_booking.dart';
+import 'package:ignition_coworkingspace/widgets/staffbooking/staff_drawer_widget.dart';
 import 'package:ignition_coworkingspace/widgets/text/text_widget.dart';
 
 class StaffBooking extends GetView<StaffBookingController> {
@@ -41,28 +39,18 @@ class StaffBooking extends GetView<StaffBookingController> {
     }
   }
 
-  Future<void> _logout() async {
-    final confirmed = await AppConfirmDialog.show(
-      title: 'Log out',
-      message: 'Sign out of your staff account?',
-      confirmLabel: 'Log out',
-      destructive: true,
-    );
-    if (!confirmed) return;
-    Get.find<AuthController>().logout();
-    Get.offAllNamed(AppRoutes.loginView);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.canvas,
+      drawer: const StaffDrawerWidget(section: StaffDrawerSection.bookings),
       appBar: AppBar(
         backgroundColor: AppColors.canvas,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        automaticallyImplyLeading: false,
+        foregroundColor: AppColors.ink,
+        iconTheme: const IconThemeData(color: AppColors.ink),
         centerTitle: false,
         title: const TextWidget(
           title: 'Bookings',
@@ -71,14 +59,6 @@ class StaffBooking extends GetView<StaffBookingController> {
           fontWeight: FontWeight.w800,
           textColor: AppColors.ink,
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Log out',
-            onPressed: _logout,
-            color: AppColors.ink,
-            icon: const Icon(Icons.logout_rounded),
-          ),
-        ],
       ),
       body: Column(
         children: [
@@ -95,7 +75,7 @@ class StaffBooking extends GetView<StaffBookingController> {
                   final filter = statusFilters[index];
                   final isSelected = filter == selected;
                   return GestureDetector(
-                    onTap: () => controller.statusFilter.value = filter,
+                    onTap: () => controller.selectStatus(filter),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
@@ -153,11 +133,7 @@ class StaffBooking extends GetView<StaffBookingController> {
               onRefresh: controller.refreshAll,
               child: Obx(() {
                 final filter = controller.statusFilter.value;
-                final items = filter == 'all'
-                    ? controller.bookingsList.toList()
-                    : controller.bookingsList
-                          .where((b) => '${b['status']}' == filter)
-                          .toList();
+                final items = controller.bookingsList.toList();
                 final loading = controller.bookingsLoading.value;
 
                 return ListView(

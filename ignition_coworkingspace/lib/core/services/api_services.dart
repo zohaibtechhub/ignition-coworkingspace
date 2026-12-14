@@ -9,6 +9,7 @@ class ApiEndPoints {
   // User Auth & Profile
   static const String userLogin = 'users/login';
   static const String userProfile = 'users/me';
+  static const String changeOwnPassword = 'users/me/password';
   static const String forgotPassword = 'users/forgot-password';
   static const String verifyPasswordPin = 'users/verify-pin';
   static const String resetPassword = 'users/reset-password';
@@ -16,6 +17,19 @@ class ApiEndPoints {
   // Staff Auth & Profile
   static const String staffLogin = 'staff/login';
   static const String staffProfile = 'staff/me';
+
+  // Staff member-user management
+  static const String staffUsers = 'users';
+  static String staffUser(String id) => 'users/$id';
+  static String staffUserPassword(String id) => 'users/$id/password';
+  static String staffUserToggleBlock(String id) => 'users/$id/toggle-block';
+  static const String staffBookingRemaining = 'users/booking-remaining';
+
+  // Staff account management
+  static const String staffAccounts = 'staff';
+  static String staffAccount(String id) => 'staff/$id';
+  static String staffAccountPassword(String id) => 'staff/$id/password';
+  static String staffAccountToggleStatus(String id) => 'staff/$id/toggle-status';
 
   // FCM Token Management
   static const String updateFcmToken = 'users/fcm-token';
@@ -42,7 +56,8 @@ class ApiClient {
   final Map<String, String> _headers = {'Content-Type': 'application/json'};
 
   /// Invoked when an authenticated request fails with an expired/invalid session.
-  static void Function()? onUnauthorized;
+  /// [message] is the server error text, when one was returned.
+  static void Function(String? message)? onUnauthorized;
 
   ApiClient(this._baseUrl);
 
@@ -95,7 +110,7 @@ class ApiClient {
 
     final msg = _errorMessage(decoded) ?? 'Request failed';
     if (response.statusCode == 401 && _isAuthenticatedRequest(headers)) {
-      onUnauthorized?.call();
+      onUnauthorized?.call(msg);
       throw UnauthorizedException();
     }
     throw Exception(msg);

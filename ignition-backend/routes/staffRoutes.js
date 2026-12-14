@@ -65,7 +65,7 @@ const mapStaff = (row, extra = {}) => ({
   ...extra
 });
 
-/** Manager and office boy must belong to one branch. Super admin may be unscoped. */
+/** Manager and office boy must belong to one branch. Super admin may stay unscoped. */
 const resolveStaffBranch = async (role, rawBranchId) => {
   const missing = rawBranchId == null || String(rawBranchId).trim() === "";
   if (missing) {
@@ -82,7 +82,7 @@ const resolveStaffBranch = async (role, rawBranchId) => {
 
   const [rows] = await pool.execute("SELECT id FROM branches WHERE id = ? LIMIT 1", [branchId]);
   if (rows.length === 0) return { error: "branch not found", status: 404 };
-  return { branchId: BRANCH_SCOPED_ROLES.has(role) ? branchId : null };
+  return { branchId };
 };
 
 // ==========================================

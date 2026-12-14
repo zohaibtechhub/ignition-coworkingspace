@@ -11,7 +11,6 @@ import bookingRoutes from "./routes/bookingRoutes.js";
 import passwordResetRoutes from "./routes/passwordResetRoutes.js";
 import { notFound } from "./middleware/notFound.js";
 import { errorHandler } from "./middleware/errorHandler.js";
-import { startBookingNotificationScheduler } from "./jobs/bookingNotifications.js";
 
 dotenv.config();
 
@@ -35,5 +34,4 @@ app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`Ignition backend running on http://localhost:${PORT}`);
-  startBookingNotificationScheduler();
 });

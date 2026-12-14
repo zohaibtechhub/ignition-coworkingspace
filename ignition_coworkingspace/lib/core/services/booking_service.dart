@@ -81,11 +81,19 @@ class BookingService {
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
-  /// `month`: `YYYY-MM` for quota in that calendar month (defaults to current month on server).
-  Future<Map<String, dynamic>> fetchBookingQuota({String? month}) async {
-    final q = (month != null && month.length >= 7)
-        ? '?month=${Uri.encodeQueryComponent(month.substring(0, 7))}'
-        : '';
+  /// `month`: `YYYY-MM`. `date`: `YYYY-MM-DD` for same-day booking usage.
+  Future<Map<String, dynamic>> fetchBookingQuota({
+    String? month,
+    String? date,
+  }) async {
+    final params = <String>[];
+    if (month != null && month.length >= 7) {
+      params.add('month=${Uri.encodeQueryComponent(month.substring(0, 7))}');
+    }
+    if (date != null && date.length >= 10) {
+      params.add('date=${Uri.encodeQueryComponent(date.substring(0, 10))}');
+    }
+    final q = params.isEmpty ? '' : '?${params.join('&')}';
     final raw = await _client.get(
       '${ApiEndPoints.bookingQuota}$q',
       headers: _authHeaders,
@@ -143,6 +151,7 @@ class BookingService {
     int limit = 20,
     String? visitorEmail,
     String? branchId,
+    String? status,
   }) async {
     final useEmailFilter =
         (_bearerToken == null || _isStaffSession) &&
@@ -154,8 +163,11 @@ class BookingService {
     final branchQ = branchId != null && branchId.trim().isNotEmpty
         ? '&branchId=${Uri.encodeQueryComponent(branchId.trim())}'
         : '';
+    final statusQ = status != null && status.trim().isNotEmpty && status != 'all'
+        ? '&status=${Uri.encodeQueryComponent(status.trim())}'
+        : '';
     final raw = await _client.get(
-      '${ApiEndPoints.bookings}?page=$page&limit=$limit$emailQ$branchQ',
+      '${ApiEndPoints.bookings}?page=$page&limit=$limit$emailQ$branchQ$statusQ',
       headers: _authHeaders,
     );
     final data = _requireDataMap(raw);

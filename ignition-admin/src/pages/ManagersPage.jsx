@@ -15,7 +15,15 @@ export default function ManagersPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
   const [disableId, setDisableId] = useState(null)
 
-  const branchLabel = (id) => branches.find((b) => b.id === id)?.name ?? '—'
+  const branchLabel = (staff) => {
+    const savedName = String(staff.branchName ?? '').trim()
+    if (savedName) return savedName
+    const id = staff.branchId
+    if (id == null || String(id).trim() === '') {
+      return staff.role === 'super_admin' ? 'All branches' : '—'
+    }
+    return branches.find((b) => String(b.id) === String(id))?.name ?? '—'
+  }
   const roleLabel = (role) => {
     switch (role) {
       case 'super_admin':
@@ -81,7 +89,7 @@ export default function ManagersPage() {
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-(--text-secondary)">
                     <span>{roleLabel(m.role)}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="truncate">{branchLabel(m.branchId)}</span>
+                    <span className="truncate">{branchLabel(m)}</span>
                     {m.disabled ? <span className="badge badge-warning">Disabled</span> : <span className="badge badge-success">Active</span>}
                   </div>
                 </article>
@@ -116,7 +124,7 @@ export default function ManagersPage() {
                   <td className="cell-strong">{m.name}</td>
                   <td>{m.email ?? '—'}</td>
                   <td>{roleLabel(m.role)}</td>
-                  <td>{branchLabel(m.branchId)}</td>
+                  <td>{branchLabel(m)}</td>
                   <td>
                     {m.disabled ? <span className="badge badge-warning">Disabled</span> : <span className="badge badge-success">Active</span>}
                   </td>

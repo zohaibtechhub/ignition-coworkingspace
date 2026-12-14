@@ -13,7 +13,6 @@ class SlotsGridSectionWidget extends StatelessWidget {
     required this.bookingBusy,
     required this.canBook,
     required this.onSlotTap,
-    this.onConfirmExtraBooking,
   });
 
   final bool isLoading;
@@ -21,7 +20,6 @@ class SlotsGridSectionWidget extends StatelessWidget {
   final bool bookingBusy;
   final bool canBook;
   final void Function(Map<String, dynamic> slot) onSlotTap;
-  final void Function(Map<String, dynamic> slot)? onConfirmExtraBooking;
 
   @override
   Widget build(BuildContext context) {
@@ -69,13 +67,6 @@ class SlotsGridSectionWidget extends StatelessWidget {
               bookingBusy: bookingBusy,
               canBook: canBook,
               onAvailableTap: () => onSlotTap(slot),
-              onConfirmExtraBooking: () {
-                if (onConfirmExtraBooking != null) {
-                  onConfirmExtraBooking!(slot);
-                } else {
-                  onSlotTap(slot);
-                }
-              },
             );
           },
         );

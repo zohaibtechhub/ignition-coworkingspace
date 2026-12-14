@@ -26,7 +26,7 @@ class StaffBookingController extends GetxController {
   final bookingsList = <Map<String, dynamic>>[].obs;
   final page = 1.obs;
   final totalPages = 1.obs;
-  final bookingsLoading = false.obs;
+  final bookingsLoading = true.obs;
   final statusUpdating = false.obs;
   final statusFilter = 'all'.obs;
 
@@ -205,13 +205,22 @@ class StaffBookingController extends GetxController {
   }
 
   // Fetch All Bookings List for Staff Management
+  Future<void> selectStatus(String status) async {
+    if (statusFilter.value == status || bookingsLoading.value) return;
+    bookingsLoading.value = true;
+    bookingsList.clear();
+    page.value = 1;
+    statusFilter.value = status;
+    await loadBookings(reset: true);
+  }
+
   Future<void> loadBookings({bool reset = false}) async {
+    bookingsLoading.value = true;
     if (reset) {
       page.value = 1;
       bookingsList.clear();
     }
 
-    bookingsLoading.value = true;
     try {
       if (isBranchScoped && assignedBranchId == null) {
         bookingsList.clear();
@@ -220,10 +229,12 @@ class StaffBookingController extends GetxController {
         return;
       }
 
+      final status = statusFilter.value;
       final result = await _bookingService.fetchBookingsPage(
         page: page.value,
         limit: 20,
         branchId: isBranchScoped ? assignedBranchId : null,
+        status: status == 'all' ? null : status,
       );
       final visible = _forAssignedBranch(result.items);
 

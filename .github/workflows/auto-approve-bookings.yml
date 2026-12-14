@@ -1,0 +1,17 @@
+name: Auto approve ended slots
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  auto-approve:
+    runs-on: ubuntu-latest
+    env:
+      CRON_SECRET: ignition-cron-7f3a9c2e1b84d6a0e5f17c38
+    steps:
+      - name: Approve pending bookings whose slot has ended
+        run: |
+          curl -fsS -X POST https://api.ignition.pk/api/bookings/auto-approve \
+            -H "x-cron-key: $CRON_SECRET"

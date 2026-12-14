@@ -91,6 +91,24 @@ class UserAuthService {
     return Map<String, dynamic>.from(raw['data'] as Map);
   }
 
+  Future<void> changePassword({
+    required String bearerToken,
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final raw = await _client.patch(
+      ApiEndPoints.changeOwnPassword,
+      {
+        'currentPassword': currentPassword,
+        'password': newPassword,
+      },
+      headers: {'Authorization': 'Bearer $bearerToken'},
+    );
+    if (raw is! Map<String, dynamic> || raw['success'] != true) {
+      throw Exception('Could not update the password');
+    }
+  }
+
   Future<void> requestPasswordPin({required String email}) async {
     final raw = await _client.post(ApiEndPoints.forgotPassword, {
       'email': email.trim(),

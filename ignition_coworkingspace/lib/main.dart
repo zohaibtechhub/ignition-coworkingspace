@@ -19,8 +19,13 @@ Future<void> main() async {
   await GetStorage.init();
   await PrefUtil.init();
   final auth = Get.put(AuthController(), permanent: true);
-  ApiClient.onUnauthorized = () {
-    auth.forceLogout(reason: 'Your session has expired. Please sign in again.');
+  ApiClient.onUnauthorized = (message) {
+    final blocked = (message ?? '').toLowerCase().contains('blocked');
+    auth.forceLogout(
+      reason: blocked
+          ? 'Your account has been blocked.'
+          : 'Your session has expired. Please sign in again.',
+    );
   };
   runApp(const MyApp());
 }

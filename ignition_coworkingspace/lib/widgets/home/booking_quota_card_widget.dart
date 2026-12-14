@@ -12,7 +12,6 @@ class BookingQuotaCardWidget extends StatelessWidget {
     required this.usedThisMonth,
     required this.remainingThisMonth,
     required this.monthLabel,
-    this.extraPrice = 0,
   });
 
   final bool isInitialLoading;
@@ -20,7 +19,6 @@ class BookingQuotaCardWidget extends StatelessWidget {
   final int usedThisMonth;
   final int remainingThisMonth;
   final String monthLabel;
-  final num extraPrice;
 
   @override
   Widget build(BuildContext context) {
@@ -102,10 +100,10 @@ class BookingQuotaCardWidget extends StatelessWidget {
           fontWeight: FontWeight.w400,
           textColor: Colors.white.withValues(alpha: 0.62),
         ),
-        if (remainingThisMonth == 0 && extraPrice > 0) ...[
+        if (remainingThisMonth == 0) ...[
           SizedBox(height: AppSize.h2),
-          TextWidget(
-            title: 'Extra bookings are PKR $extraPrice each.',
+          const TextWidget(
+            title: 'Monthly limit reached. Extra requests are not allowed.',
             textAlign: TextAlign.start,
             fontSize: 13,
             fontWeight: FontWeight.w600,

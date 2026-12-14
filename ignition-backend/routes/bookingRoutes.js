@@ -4,13 +4,18 @@ import { sendSuccess, sendError } from "../utils/response.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { requireStaffOrUser } from "../middleware/requireStaffOrUser.js";
 import { sendToDevice, sendToMultiple, to12Hour, formatSlotRange12h } from "../utils/notification.js";
+import { MONTHLY_BOOKING_LIMIT, EXTRA_BOOKING_PRICE, isExtraBooking } from "../utils/bookingLimits.js";
 
 const router = Router();
 const BOOKED_STATUSES = new Set(["pending", "approved", "requested_more"]);
+/** Hard cap: members may hold at most this many active bookings on one calendar day. */
+const MAX_BOOKINGS_PER_DAY = 3;
 const defaultWorkingDays = { mon: true, tue: true, wed: true, thu: true, fri: true, sat: false, sun: false };
 const weekdayByJsDay = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 /** Business timezone offset (Pakistan default) — keep slots visible until their end hour. */
 const APP_TZ_OFFSET = String(process.env.APP_TZ_OFFSET ?? "+05:00").trim() || "+05:00";
+/** Must match CRON_SECRET in .github/workflows/auto-approve-bookings.yml */
+const CRON_SECRET = "ignition-cron-7f3a9c2e1b84d6a0e5f17c38";
 
 const toInt = (value, fallback) => {
   const parsed = Number.parseInt(String(value ?? ""), 10);
@@ -25,8 +30,18 @@ const toAppDateTime = (bookingDate, time) => {
   return new Date(`${date}T${t}${APP_TZ_OFFSET}`);
 };
 
-/** Slot stays bookable until its end time (e.g. 18:00–19:00 until 19:00). */
-const isSlotEnded = (bookingDate, endTime) => Date.now() >= toAppDateTime(bookingDate, endTime).getTime();
+/**
+ * Slot stays bookable until its end time (e.g. 18:00–19:00 until 19:00).
+ * An end of 00:00 is the next midnight (23:00–00:00), not the start of the booking date.
+ */
+const isSlotEnded = (bookingDate, startTime, endTime) => {
+  const start = toAppDateTime(bookingDate, startTime);
+  let end = toAppDateTime(bookingDate, endTime);
+  if (end.getTime() <= start.getTime()) {
+    end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
+  }
+  return Date.now() >= end.getTime();
+};
 
 const requireStaffKey = (req, res, next) => {
   const staffApiKey = String(process.env.STAFF_API_KEY ?? "").trim();
@@ -117,7 +132,7 @@ const getSlotsForDate = async (branchId, bookingDate) => {
       };
     })
     // Keep current hour until it ends: at 18:45 show 18:00–19:00; hide at 19:00.
-    .filter((slot) => !isSlotEnded(bookingDate, slot.endTime));
+    .filter((slot) => !isSlotEnded(bookingDate, slot.startTime, slot.endTime));
 };
 
 const getWorkingDaysMap = async () => {
@@ -179,6 +194,7 @@ router.get(
     }
     const userId = req.authUser.userId;
     const monthRef = String(req.query.month ?? "").trim();
+    const dayRef = String(req.query.date ?? "").trim();
 
     let year;
     let month;
@@ -186,17 +202,21 @@ router.get(
       const parts = monthRef.split("-").map(Number);
       year = parts[0];
       month = parts[1];
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(dayRef)) {
+      year = Number.parseInt(dayRef.slice(0, 4), 10);
+      month = Number.parseInt(dayRef.slice(5, 7), 10);
     } else {
       const d = new Date();
       year = d.getFullYear();
       month = d.getMonth() + 1;
     }
 
-    const [srows] = await pool.execute(
-      "SELECT max_bookings_per_user_month, extra_booking_price FROM system_settings ORDER BY id ASC LIMIT 1"
-    );
-    const maxPerMonth = Number(srows?.[0]?.max_bookings_per_user_month ?? 3);
-    const extraPrice = Number(srows?.[0]?.extra_booking_price ?? 0);
+    const bookingDate = /^\d{4}-\d{2}-\d{2}$/.test(dayRef)
+      ? dayRef
+      : `${year}-${String(month).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`;
+
+    const maxPerMonth = MONTHLY_BOOKING_LIMIT;
+    const extraPrice = EXTRA_BOOKING_PRICE;
 
     const [crows] = await pool.execute(
       `SELECT COUNT(*) AS c FROM bookings
@@ -209,11 +229,26 @@ router.get(
     const used = Number(crows?.[0]?.c ?? 0);
     const remaining = Math.max(0, maxPerMonth - used);
 
+    const [dayRows] = await pool.execute(
+      `SELECT COUNT(*) AS c FROM bookings
+       WHERE user_id = ?
+         AND booking_date = ?
+         AND status IN ('pending', 'approved', 'requested_more')`,
+      [userId, bookingDate]
+    );
+    const usedThisDay = Number(dayRows?.[0]?.c ?? 0);
+    const remainingThisDay = Math.max(0, MAX_BOOKINGS_PER_DAY - usedThisDay);
+
     sendSuccess(res, {
       maxPerMonth,
       usedThisMonth: used,
       remainingThisMonth: remaining,
+      maxPerDay: MAX_BOOKINGS_PER_DAY,
+      usedThisDay,
+      remainingThisDay,
+      bookingDate,
       extraBookingPrice: extraPrice,
+      extraBookingAllowed: isExtraBooking,
       monthLabel: `${year}-${String(month).padStart(2, "0")}`
     });
   })
@@ -270,10 +305,17 @@ router.get(
 
     let whereSql = "";
     const filterParams = [];
+    const statusFilter = String(req.query.status ?? "").trim();
+    const allowedStatuses = new Set(["pending", "approved", "rejected", "cancelled", "requested_more"]);
 
     if (req.authUser) {
-      whereSql = "WHERE b.user_id = ?";
+      const parts = ["b.user_id = ?"];
       filterParams.push(req.authUser.userId);
+      if (allowedStatuses.has(statusFilter)) {
+        parts.push("b.status = ?");
+        filterParams.push(statusFilter);
+      }
+      whereSql = `WHERE ${parts.join(" AND ")}`;
     } else {
       const scope = await staffBranchScope(req);
       if (scope.error) return sendError(res, scope.error, scope.status);
@@ -282,6 +324,10 @@ router.get(
       if (scope.branchId != null) {
         parts.push("b.branch_id = ?");
         filterParams.push(scope.branchId);
+      }
+      if (allowedStatuses.has(statusFilter)) {
+        parts.push("b.status = ?");
+        filterParams.push(statusFilter);
       }
 
       const visitorEmailFilter = String(req.query.visitorEmail ?? "")
@@ -361,7 +407,7 @@ router.post(
     let visitorEmail = String(req.body?.visitorEmail ?? "").trim().toLowerCase();
 
     let initialStatus = "pending";
-    let isExtraBooking = 0;
+    let extraBookingFlag = 0;
     let bookingPrice = "0.00";
 
     if (req.authUser) {
@@ -370,7 +416,7 @@ router.post(
         [req.authUser.userId]
       );
       if (!urows?.[0] || Number(urows[0].is_blocked) === 1) {
-        return sendError(res, "account is blocked", 403);
+        return sendError(res, "account is blocked", 401);
       }
       userId = req.authUser.userId;
       visitorName = "";
@@ -384,17 +430,26 @@ router.post(
         return sendError(res, "branch does not match your account", 403);
       }
 
-      // 1. Fetch system settings for monthly limits and extra pricing
-      const [srows] = await pool.execute(
-        "SELECT max_bookings_per_user_month, extra_booking_price FROM system_settings ORDER BY id ASC LIMIT 1"
-      );
-      const maxPerMonth = Number(srows?.[0]?.max_bookings_per_user_month ?? 3);
-      const extraPrice = Number(srows?.[0]?.extra_booking_price ?? 0);
-
       const y = Number.parseInt(bookingDate.slice(0, 4), 10);
       const mo = Number.parseInt(bookingDate.slice(5, 7), 10);
-      if (Number.isNaN(y) || Number.isNaN(mo)) {
+      if (Number.isNaN(y) || Number.isNaN(mo) || !/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) {
         return sendError(res, "invalid bookingDate", 400);
+      }
+
+      const [dayRows] = await pool.execute(
+        `SELECT COUNT(*) AS c FROM bookings
+         WHERE user_id = ?
+           AND booking_date = ?
+           AND status IN ('pending', 'approved', 'requested_more')`,
+        [userId, bookingDate]
+      );
+      const usedThisDay = Number(dayRows?.[0]?.c ?? 0);
+      if (usedThisDay >= MAX_BOOKINGS_PER_DAY) {
+        return sendError(
+          res,
+          `You can book at most ${MAX_BOOKINGS_PER_DAY} slots on the same day.`,
+          400
+        );
       }
 
       const [crows] = await pool.execute(
@@ -406,12 +461,18 @@ router.post(
         [userId, y, mo]
       );
       const usedMonth = Number(crows?.[0]?.c ?? 0);
+      if (usedMonth >= MONTHLY_BOOKING_LIMIT && !isExtraBooking) {
+        return sendError(res, "Monthly booking limit reached. Extra requests are not allowed.", 400);
+      }
 
-      // 2. Automatically mark as requested_more if monthly limit reached
-      if (usedMonth >= maxPerMonth) {
+      if (usedMonth >= MONTHLY_BOOKING_LIMIT) {
         initialStatus = "requested_more";
-        isExtraBooking = 1;
-        bookingPrice = String(extraPrice);
+        extraBookingFlag = 1;
+        bookingPrice = EXTRA_BOOKING_PRICE.toFixed(2);
+      } else {
+        initialStatus = "pending";
+        extraBookingFlag = 0;
+        bookingPrice = "0.00";
       }
     }
 
@@ -428,7 +489,7 @@ router.post(
     const isOpenDay = await isWorkingDayOpen(bookingDate);
     if (isOpenDay == null) return sendError(res, "invalid bookingDate", 400);
     if (!isOpenDay) return sendError(res, "selected date is not a working day", 400);
-    if (isSlotEnded(bookingDate, endTime)) {
+    if (isSlotEnded(bookingDate, startTime, endTime)) {
       return sendError(res, "this time slot has already ended", 400);
     }
     if (!userId && !visitorName) {
@@ -451,7 +512,7 @@ router.post(
         `UPDATE bookings
          SET end_time = ?, status = ?, is_extra_booking = ?, price = ?, user_id = ?, visitor_name = ?, visitor_email = ?, updated_at = NOW()
          WHERE id = ?`,
-        [`${endTime}:00`, initialStatus, isExtraBooking, bookingPrice, userId, userId ? null : visitorName, visitorEmail || null, existingId]
+        [`${endTime}:00`, initialStatus, extraBookingFlag, bookingPrice, userId, userId ? null : visitorName, visitorEmail || null, existingId]
       );
       bookingId = existingId;
     } else {
@@ -459,7 +520,7 @@ router.post(
         const [result] = await pool.execute(
           `INSERT INTO bookings (branch_id, booking_date, start_time, end_time, status, is_extra_booking, price, user_id, visitor_name, visitor_email)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [branchId, bookingDate, `${startTime}:00`, `${endTime}:00`, initialStatus, isExtraBooking, bookingPrice, userId, userId ? null : visitorName, visitorEmail || null]
+          [branchId, bookingDate, `${startTime}:00`, `${endTime}:00`, initialStatus, extraBookingFlag, bookingPrice, userId, userId ? null : visitorName, visitorEmail || null]
         );
         bookingId = result.insertId;
       } catch (error) {
@@ -483,14 +544,16 @@ router.post(
 
     // Push Notification Trigger: Notify Staff of new booking/extra request
     const bookerName = row.user_name || row.visitor_name || "A user";
+    const branchName = row.branch_name || "the branch";
     const start12 = to12Hour(startTime);
     const slot12 = formatSlotRange12h(startTime, endTime);
     if (initialStatus === "requested_more") {
+      const extraAmount = Number(bookingPrice);
       notifyStaff(
         row.branch_id,
-        "Extra Booking Request",
-        `${bookerName} requested an extra booking (PKR ${bookingPrice}) for ${bookingDate} at ${slot12}.`,
-        { bookingId: String(bookingId), type: "EXTRA_BOOKING_REQUEST" }
+        `Extra booking · PKR ${extraAmount}`,
+        `${bookerName} requested an EXTRA booking for PKR ${extraAmount} at ${branchName} on ${bookingDate}, ${slot12}. This is beyond the ${MONTHLY_BOOKING_LIMIT} included bookings this month.`,
+        { bookingId: String(bookingId), type: "EXTRA_BOOKING_REQUEST", price: String(extraAmount) }
       );
     } else {
       notifyStaff(
@@ -565,6 +628,42 @@ router.patch(
     }
 
     sendSuccess(res, { id: String(bookingId), status });
+  })
+);
+
+router.post(
+  "/bookings/auto-approve",
+  asyncHandler(async (req, res) => {
+    const provided = String(req.headers["x-cron-key"] ?? "").trim();
+    if (!provided || provided !== CRON_SECRET) return sendError(res, "unauthorized", 401);
+
+    const [rows] = await pool.execute(
+      `SELECT b.id, DATE_FORMAT(b.booking_date, '%Y-%m-%d') AS booking_date,
+              DATE_FORMAT(b.start_time, '%H:%i') AS start_time,
+              DATE_FORMAT(b.end_time, '%H:%i') AS end_time,
+              u.fcm_token
+       FROM bookings b
+       LEFT JOIN users u ON u.id = b.user_id
+       WHERE b.status = 'pending'`
+    );
+
+    const due = rows.filter((row) => isSlotEnded(row.booking_date, row.start_time, row.end_time));
+    for (const booking of due) {
+      const [result] = await pool.execute(
+        "UPDATE bookings SET status = 'approved' WHERE id = ? AND status = 'pending'",
+        [booking.id]
+      );
+      if (!result.affectedRows || !booking.fcm_token) continue;
+      const timeStr = to12Hour(booking.start_time);
+      sendToDevice(
+        booking.fcm_token,
+        "Booking Status Updated",
+        `Your booking for ${booking.booking_date} at ${timeStr} is now APPROVED.`,
+        { bookingId: String(booking.id), status: "approved", type: "BOOKING_STATUS_CHANGE" }
+      );
+    }
+
+    sendSuccess(res, { approved: due.length });
   })
 );
 

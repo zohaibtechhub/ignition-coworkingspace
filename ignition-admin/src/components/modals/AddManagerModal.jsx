@@ -1,13 +1,20 @@
 import { useState } from 'react'
 import Modal from '../Modal.jsx'
 
+function startingBranchId(initial, branches) {
+  const saved = initial?.branchId
+  if (saved != null && String(saved).trim() !== '') return String(saved)
+  if ((initial?.role ?? 'manager') === 'super_admin') return ''
+  return branches[0]?.id != null ? String(branches[0].id) : ''
+}
+
 export default function AddManagerModal({ onClose, onSave, branches, initial = null }) {
   const isEdit = Boolean(initial?.id)
   const [name, setName] = useState(() => initial?.name ?? '')
   const [email, setEmail] = useState(() => initial?.email ?? '')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState(() => initial?.role ?? 'manager')
-  const [branchId, setBranchId] = useState(() => initial?.branchId ?? branches[0]?.id ?? '')
+  const [branchId, setBranchId] = useState(() => startingBranchId(initial, branches))
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -92,7 +99,7 @@ export default function AddManagerModal({ onClose, onSave, branches, initial = n
           <select id="mgr-role" className="form-control" value={role} onChange={(e) => {
             const next = e.target.value
             setRole(next)
-            if (next !== 'super_admin' && !branchId && branches[0]) setBranchId(branches[0].id)
+            if (next !== 'super_admin' && !branchId && branches[0]) setBranchId(String(branches[0].id))
           }}>
             <option value="manager">Manager</option>
             <option value="super_admin">Super Admin</option>
@@ -108,15 +115,18 @@ export default function AddManagerModal({ onClose, onSave, branches, initial = n
             className="form-control"
             value={branchId}
             onChange={(e) => setBranchId(e.target.value)}
-            disabled={branches.length === 0}
+            disabled={branches.length === 0 && !branchId}
             required={role !== 'super_admin'}
           >
             {role === 'super_admin' ? <option value="">All branches</option> : null}
+            {branchId && !branches.some((b) => String(b.id) === String(branchId)) ? (
+              <option value={branchId}>{initial?.branchName || 'Assigned branch'}</option>
+            ) : null}
             {branches.length === 0 ? (
               <option value="">No branches yet</option>
             ) : (
               branches.map((b) => (
-                <option key={b.id} value={b.id}>
+                <option key={b.id} value={String(b.id)}>
                   {b.name}
                 </option>
               ))
