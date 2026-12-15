@@ -29,6 +29,11 @@ class StaffBookingController extends GetxController {
   final bookingsLoading = true.obs;
   final statusUpdating = false.obs;
   final statusFilter = 'all'.obs;
+  final homeTab = 0.obs;
+  final bookingCounts = <String, dynamic>{}.obs;
+  final recentBookings = <Map<String, dynamic>>[].obs;
+  final List<String> _statusStack = ['all'];
+  DateTime? _exitPromptAt;
 
   // Role Checks
   String get staffRole => _auth.user.value?['role']?.toString() ?? 'manager';
@@ -121,6 +126,24 @@ class StaffBookingController extends GetxController {
     await loadBookings(reset: true);
   }
 
+  Future<void> refreshDashboard() async {
+    if (statusFilter.value == 'all') {
+      await loadBookings(reset: true);
+      return;
+    }
+    try {
+      final result = await _bookingService.fetchBookingsPage(
+        page: 1,
+        limit: 5,
+        branchId: isBranchScoped ? assignedBranchId : null,
+      );
+      if (result.counts.isNotEmpty) bookingCounts.assignAll(result.counts);
+      recentBookings.assignAll(_forAssignedBranch(result.items).take(5).toList());
+    } catch (e) {
+      AppSnackbar.errorFrom(e, title: 'Dashboard');
+    }
+  }
+
   // Load all coworking space branches
   Future<void> loadBranches() async {
     branchesLoading.value = true;
@@ -205,8 +228,42 @@ class StaffBookingController extends GetxController {
   }
 
   // Fetch All Bookings List for Staff Management
-  Future<void> selectStatus(String status) async {
+  int countFor(String key) {
+    final value = bookingCounts[key];
+    if (value is num) return value.toInt();
+    return int.tryParse('$value') ?? 0;
+  }
+
+  void showBookings([String status = 'all']) {
+    homeTab.value = 1;
+    selectStatus(status);
+  }
+
+  /// Phone back: previous status tab, then the dashboard. False means exit.
+  bool onSystemBack() {
+    if (homeTab.value == 1) {
+      if (bookingsLoading.value) return true;
+      if (_statusStack.length > 1) {
+        _statusStack.removeLast();
+        selectStatus(_statusStack.last, remember: false);
+        return true;
+      }
+      homeTab.value = 0;
+      return true;
+    }
+    final now = DateTime.now();
+    if (_exitPromptAt != null &&
+        now.difference(_exitPromptAt!) < const Duration(seconds: 2)) {
+      return false;
+    }
+    _exitPromptAt = now;
+    AppSnackbar.info('Exit', 'Press back again to exit');
+    return true;
+  }
+
+  Future<void> selectStatus(String status, {bool remember = true}) async {
     if (statusFilter.value == status || bookingsLoading.value) return;
+    if (remember) _statusStack.add(status);
     bookingsLoading.value = true;
     bookingsList.clear();
     page.value = 1;
@@ -246,6 +303,10 @@ class StaffBookingController extends GetxController {
 
       final tp = result.pagination['totalPages'];
       totalPages.value = tp is num ? tp.toInt() : int.tryParse('$tp') ?? 1;
+      if (result.counts.isNotEmpty) bookingCounts.assignAll(result.counts);
+      if (reset && status == 'all') {
+        recentBookings.assignAll(visible.take(5).toList());
+      }
     } catch (e) {
       AppSnackbar.errorFrom(e, title: 'Staff Bookings');
     } finally {
@@ -287,6 +348,7 @@ class StaffBookingController extends GetxController {
       );
 
       await refreshAll();
+      if (statusFilter.value != 'all') await refreshDashboard();
     } catch (e) {
       AppSnackbar.errorFrom(e, title: 'Update Status');
     } finally {

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:ignition_coworkingspace/controllers/home/staff_booking_controller.dart';
 import 'package:ignition_coworkingspace/core/constant/app_color.dart';
+import 'package:ignition_coworkingspace/core/constant/app_images.dart';
 import 'package:ignition_coworkingspace/core/constant/app_size.dart';
 import 'package:ignition_coworkingspace/widgets/shimmer/shimmer_widget.dart';
 import 'package:ignition_coworkingspace/widgets/staffbooking/staff_booking.dart';
+import 'package:ignition_coworkingspace/widgets/staffbooking/staff_dashboard_widget.dart';
 import 'package:ignition_coworkingspace/widgets/staffbooking/staff_drawer_widget.dart';
 import 'package:ignition_coworkingspace/widgets/text/text_widget.dart';
 
@@ -14,7 +17,6 @@ class StaffBooking extends GetView<StaffBookingController> {
   static const statusFilters = [
     'all',
     'pending',
-    'requested_more',
     'approved',
     'rejected',
     'cancelled',
@@ -24,8 +26,6 @@ class StaffBooking extends GetView<StaffBookingController> {
     switch (filter) {
       case 'all':
         return 'All';
-      case 'requested_more':
-        return 'Extra';
       case 'pending':
         return 'Pending';
       case 'approved':
@@ -41,26 +41,55 @@ class StaffBooking extends GetView<StaffBookingController> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.canvas,
-      drawer: const StaffDrawerWidget(section: StaffDrawerSection.bookings),
-      appBar: AppBar(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (!controller.onSystemBack()) {
+          SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
         backgroundColor: AppColors.canvas,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        foregroundColor: AppColors.ink,
-        iconTheme: const IconThemeData(color: AppColors.ink),
-        centerTitle: false,
-        title: const TextWidget(
-          title: 'Bookings',
-          textAlign: TextAlign.start,
-          fontSize: 20,
-          fontWeight: FontWeight.w800,
-          textColor: AppColors.ink,
+        drawer: Obx(
+          () => StaffDrawerWidget(
+            section: controller.homeTab.value == 0
+                ? StaffDrawerSection.dashboard
+                : StaffDrawerSection.bookings,
+          ),
+        ),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _StaffHeader(),
+            Expanded(
+              child: Obx(() {
+                if (controller.homeTab.value == 0) {
+                  return const StaffDashboardWidget();
+                }
+                return _bookingsBody(context);
+              }),
+            ),
+          ],
+        ),
+        bottomNavigationBar: Obx(
+          () => _StaffNavBar(
+            index: controller.homeTab.value,
+            onSelect: (index) {
+              if (index == 0) {
+                controller.homeTab.value = 0;
+              } else {
+                controller.showBookings(controller.statusFilter.value);
+              }
+            },
+          ),
         ),
       ),
-      body: Column(
+    );
+  }
+
+  Widget _bookingsBody(BuildContext context) {
+    return Column(
         children: [
           SizedBox(
             height: 36,
@@ -234,6 +263,138 @@ class StaffBooking extends GetView<StaffBookingController> {
             ),
           ),
         ],
+    );
+  }
+}
+
+class _StaffHeader extends StatelessWidget {
+  const _StaffHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final staff = Get.find<StaffBookingController>();
+    return Obx(() {
+      final title = staff.homeTab.value == 0 ? 'Dashboard' : 'Bookings';
+      return DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: AppColors.line)),
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            12,
+            MediaQuery.paddingOf(context).top + 8,
+            16,
+            10,
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 72,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: GestureDetector(
+                    onTap: () => Scaffold.of(context).openDrawer(),
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Icon(
+                        Icons.menu_rounded,
+                        color: AppColors.ink,
+                        size: 26,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: TextWidget(
+                  title: title,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  textColor: AppColors.ink,
+                ),
+              ),
+              SizedBox(
+                width: 72,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Image.asset(
+                    AppImages.logo,
+                    height: 32,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _StaffNavBar extends StatelessWidget {
+  const _StaffNavBar({required this.index, required this.onSelect});
+
+  final int index;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: AppColors.bgCard,
+        border: Border(top: BorderSide(color: AppColors.line)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 68,
+          child: Row(
+            children: [
+              _item(0, Icons.home_rounded, 'Dashboard'),
+              _item(1, Icons.event_note_rounded, 'Bookings'),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _item(int tab, IconData icon, String label) {
+    final selected = tab == index;
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onSelect(tab),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              width: 56,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? AppColors.primaryGold : Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(
+                icon,
+                size: 22,
+                color: selected ? AppColors.ink : AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 4),
+            TextWidget(
+              title: label,
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              textColor: selected ? AppColors.ink : AppColors.textMuted,
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -21,42 +21,24 @@ class SplashView extends GetView<SplashController> {
   Widget _splash() {
     return Scaffold(
       backgroundColor: AppColors.canvas,
-      body: Column(
-        children: [
-          const Spacer(),
-          AnimatedBuilder(
-            animation: controller.animController,
-            builder: (context, child) {
-              return FadeTransition(
-                opacity: controller.opacity,
-                child: ScaleTransition(scale: controller.scale, child: child),
-              );
-            },
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppSize.w8),
-              child: Image.asset(
-                AppImages.logo,
-                fit: BoxFit.contain,
-                width: AppSize.getWidth(70),
-              ),
+      body: Center(
+        child: AnimatedBuilder(
+          animation: controller.animController,
+          builder: (context, child) {
+            return FadeTransition(
+              opacity: controller.opacity,
+              child: ScaleTransition(scale: controller.scale, child: child),
+            );
+          },
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: AppSize.w8),
+            child: Image.asset(
+              AppImages.logo,
+              fit: BoxFit.contain,
+              width: AppSize.getWidth(70),
             ),
           ),
-          const Spacer(),
-          Obx(
-            () => Text(
-              controller.versionLabel.value.isEmpty
-                  ? ''
-                  : 'Version ${controller.versionLabel.value}\nFirebase min build ${controller.minBuildLabel.value}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 13,
-                height: 1.4,
-              ),
-            ),
-          ),
-          SizedBox(height: AppSize.h4),
-        ],
+        ),
       ),
     );
   }
@@ -129,7 +111,10 @@ class _ForceUpdateScreen extends GetView<SplashController> {
                     ),
                     child: const Text(
                       'Update',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),

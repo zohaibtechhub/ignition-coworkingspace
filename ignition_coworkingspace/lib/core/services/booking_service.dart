@@ -145,7 +145,13 @@ class BookingService {
     return _requireDataMap(raw);
   }
 
-  Future<({List<Map<String, dynamic>> items, Map<String, dynamic> pagination})>
+  Future<
+    ({
+      List<Map<String, dynamic>> items,
+      Map<String, dynamic> pagination,
+      Map<String, dynamic> counts,
+    })
+  >
   fetchBookingsPage({
     int page = 1,
     int limit = 20,
@@ -179,7 +185,11 @@ class BookingService {
     final pagination = pag is Map
         ? Map<String, dynamic>.from(pag)
         : <String, dynamic>{};
-    return (items: items, pagination: pagination);
+    final rawCounts = data['counts'];
+    final counts = rawCounts is Map
+        ? Map<String, dynamic>.from(rawCounts)
+        : <String, dynamic>{};
+    return (items: items, pagination: pagination, counts: counts);
   }
 
   /// Staff/Manager action to approve, reject, cancel, or modify a booking status

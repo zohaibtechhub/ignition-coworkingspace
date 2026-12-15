@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:ignition_coworkingspace/controllers/auth/auth_controller.dart';
+import 'package:ignition_coworkingspace/controllers/home/staff_booking_controller.dart';
 import 'package:ignition_coworkingspace/core/constant/app_color.dart';
 import 'package:ignition_coworkingspace/core/constant/app_routes.dart';
 import 'package:ignition_coworkingspace/widgets/dialog/confirm_dialog_widget.dart';
 import 'package:ignition_coworkingspace/widgets/drawer/drawer_item_widget.dart';
 import 'package:ignition_coworkingspace/widgets/text/text_widget.dart';
 
-enum StaffDrawerSection { bookings, users, staff, remaining }
+enum StaffDrawerSection { dashboard, bookings, users, staff, remaining }
 
 class StaffDrawerWidget extends StatelessWidget {
   const StaffDrawerWidget({super.key, required this.section});
@@ -49,8 +50,19 @@ class StaffDrawerWidget extends StatelessWidget {
     final managing =
         target == StaffDrawerSection.users || target == StaffDrawerSection.staff;
     if (managing && !_canManageAccounts) return;
+    final home =
+        target == StaffDrawerSection.dashboard ||
+        target == StaffDrawerSection.bookings;
+    if (home && Get.isRegistered<StaffBookingController>()) {
+      final staff = Get.find<StaffBookingController>();
+      if (target == StaffDrawerSection.dashboard) {
+        staff.homeTab.value = 0;
+      } else {
+        staff.showBookings(staff.statusFilter.value);
+      }
+    }
     if (target == section) return;
-    if (target == StaffDrawerSection.bookings) {
+    if (home) {
       Get.until((route) => route.settings.name == AppRoutes.usersBookings);
       return;
     }
@@ -58,9 +70,13 @@ class StaffDrawerWidget extends StatelessWidget {
       StaffDrawerSection.users => AppRoutes.staffUsersView,
       StaffDrawerSection.staff => AppRoutes.staffAccountsView,
       StaffDrawerSection.remaining => AppRoutes.staffRemainingView,
+      StaffDrawerSection.dashboard => AppRoutes.usersBookings,
       StaffDrawerSection.bookings => AppRoutes.usersBookings,
     };
-    if (section == StaffDrawerSection.bookings) {
+    final onHome =
+        section == StaffDrawerSection.dashboard ||
+        section == StaffDrawerSection.bookings;
+    if (onHome) {
       Get.toNamed(route);
     } else {
       Get.offNamed(route);
@@ -151,6 +167,14 @@ class StaffDrawerWidget extends StatelessWidget {
               ),
               const Divider(height: 1, color: AppColors.line),
               const SizedBox(height: 8),
+              DrawerItemWidget(
+                icon: Icons.home_rounded,
+                title: 'Dashboard',
+                selected: section == StaffDrawerSection.dashboard,
+                onTap: () => _closeThen(context, () {
+                  _openSection(StaffDrawerSection.dashboard);
+                }),
+              ),
               DrawerItemWidget(
                 icon: Icons.calendar_today_rounded,
                 title: 'Bookings',

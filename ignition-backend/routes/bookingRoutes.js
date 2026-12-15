@@ -304,18 +304,23 @@ router.get(
     const offset = (page - 1) * limit;
 
     let whereSql = "";
+    let countWhereSql = "";
     const filterParams = [];
+    const countParams = [];
     const statusFilter = String(req.query.status ?? "").trim();
     const allowedStatuses = new Set(["pending", "approved", "rejected", "cancelled", "requested_more"]);
 
     if (req.authUser) {
       const parts = ["b.user_id = ?"];
+      countParams.push(req.authUser.userId);
       filterParams.push(req.authUser.userId);
+      const listParts = [...parts];
       if (allowedStatuses.has(statusFilter)) {
-        parts.push("b.status = ?");
+        listParts.push("b.status = ?");
         filterParams.push(statusFilter);
       }
-      whereSql = `WHERE ${parts.join(" AND ")}`;
+      countWhereSql = `WHERE ${parts.join(" AND ")}`;
+      whereSql = `WHERE ${listParts.join(" AND ")}`;
     } else {
       const scope = await staffBranchScope(req);
       if (scope.error) return sendError(res, scope.error, scope.status);
@@ -323,11 +328,8 @@ router.get(
       const parts = [];
       if (scope.branchId != null) {
         parts.push("b.branch_id = ?");
+        countParams.push(scope.branchId);
         filterParams.push(scope.branchId);
-      }
-      if (allowedStatuses.has(statusFilter)) {
-        parts.push("b.status = ?");
-        filterParams.push(statusFilter);
       }
 
       const visitorEmailFilter = String(req.query.visitorEmail ?? "")
@@ -335,6 +337,7 @@ router.get(
         .toLowerCase();
       if (visitorEmailFilter) {
         parts.push("(LOWER(IFNULL(b.visitor_email, '')) = ? OR LOWER(IFNULL(u.email, '')) = ?)");
+        countParams.push(visitorEmailFilter, visitorEmailFilter);
         filterParams.push(visitorEmailFilter, visitorEmailFilter);
       }
 
@@ -345,11 +348,18 @@ router.get(
         }
         if (scope.branchId == null) {
           parts.push("b.branch_id = ?");
+          countParams.push(requestedBranch);
           filterParams.push(requestedBranch);
         }
       }
 
-      if (parts.length > 0) whereSql = `WHERE ${parts.join(" AND ")}`;
+      const listParts = [...parts];
+      if (allowedStatuses.has(statusFilter)) {
+        listParts.push("b.status = ?");
+        filterParams.push(statusFilter);
+      }
+      if (parts.length > 0) countWhereSql = `WHERE ${parts.join(" AND ")}`;
+      if (listParts.length > 0) whereSql = `WHERE ${listParts.join(" AND ")}`;
     }
 
     const [countRows] = await pool.execute(
@@ -374,6 +384,33 @@ router.get(
       [...filterParams, limit, offset]
     );
 
+    const [statusCountRows] = await pool.execute(
+      `SELECT b.status, COUNT(*) AS total
+       FROM bookings b
+       LEFT JOIN users u ON u.id = b.user_id
+       ${countWhereSql}
+       GROUP BY b.status`,
+      countParams
+    );
+    const counts = { pending: 0, requested_more: 0, approved: 0, rejected: 0, cancelled: 0, today: 0 };
+    for (const row of statusCountRows) {
+      if (Object.prototype.hasOwnProperty.call(counts, row.status)) {
+        counts[row.status] = Number(row.total ?? 0);
+      }
+    }
+    const todayPkt = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const todayWhere = countWhereSql
+      ? `${countWhereSql} AND b.booking_date = ? AND b.status IN ('pending', 'approved', 'requested_more')`
+      : `WHERE b.booking_date = ? AND b.status IN ('pending', 'approved', 'requested_more')`;
+    const [todayRows] = await pool.execute(
+      `SELECT COUNT(*) AS total
+       FROM bookings b
+       LEFT JOIN users u ON u.id = b.user_id
+       ${todayWhere}`,
+      [...countParams, todayPkt]
+    );
+    counts.today = Number(todayRows?.[0]?.total ?? 0);
+
     const items = rows.map((row) => ({
       id: String(row.id),
       userName: row.user_name ?? row.visitor_name ?? "—",
@@ -390,7 +427,7 @@ router.get(
       createdAt: row.created_at
     }));
 
-    sendSuccess(res, { items, pagination: { page, limit, total, totalPages } });
+    sendSuccess(res, { items, counts, pagination: { page, limit, total, totalPages } });
   })
 );
 
